@@ -440,4 +440,4 @@ client.once(Events.ClientReady, async c => {
 client.login(process.env.DISCORD_TOKEN);
 
 app.get("/api/health", (_req, res) => res.json({ ok: true, botReady: client.isReady() }));
-app.listen(PORT, () => console.log(`Dashboard listening on port ${PORT}`));
+app.listen(PORT, "0.0.0.0", () => console.log(`Dashboard listening on port ${PORT}`));
