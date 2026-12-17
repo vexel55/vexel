@@ -99,18 +99,29 @@ app.use(session({
 
 app.use("/uploads", express.static(UPLOAD_DIR));
 app.use(express.static(PUBLIC_DIR));
-app.use(express.static(__dirname));
 
-function resolveIndexHtml() {
-  const candidates = [
-    path.join(PUBLIC_DIR, "index.html"),
-    path.join(__dirname, "index.html")
-  ];
-  return candidates.find(p => fs.existsSync(p)) || null;
+function findFrontendFile(filename) {
+  const inPublic = path.join(PUBLIC_DIR, filename);
+  if (fs.existsSync(inPublic)) return inPublic;
+  const inRoot = path.join(__dirname, filename);
+  if (fs.existsSync(inRoot)) return inRoot;
+  return null;
 }
 
+app.get("/style.css", (_req, res) => {
+  const file = findFrontendFile("style.css");
+  if (!file) return res.status(404).type("text/css").send("");
+  res.sendFile(file);
+});
+
+app.get("/main.js", (_req, res) => {
+  const file = findFrontendFile("main.js");
+  if (!file) return res.status(404).type("application/javascript").send("");
+  res.sendFile(file);
+});
+
 app.get("/", (_req, res) => {
-  const indexPath = resolveIndexHtml();
+  const indexPath = findFrontendFile("index.html");
   if (indexPath) {
     return res.sendFile(indexPath);
   }
@@ -118,9 +129,9 @@ app.get("/", (_req, res) => {
     <!doctype html>
     <html lang="ar" dir="rtl">
     <head><meta charset="utf-8"><title>لوحة التحكم</title></head>
-    <body style="font-family:sans-serif;background:#111;color:#eee;padding:2rem;">
+    <body style="font-family:sans-serif;background:#101116;color:#f5f5f7;padding:2rem;">
       <h2>سيرفر الويب يعمل بنجاح</h2>
-      <p>لم يتم العثور على ملف <code>index.html</code> بعد. تأكد من وجود <code>index.html</code> و <code>main.js</code> و <code>style.css</code> في المستودع ثم اضغط Redeploy.</p>
+      <p>لم يتم العثور على ملف <code>index.html</code> بعد. تأكد من وجود <code>index.html</code> و <code>main.js</code> و <code>style.css</code> في المستودع (يفضل داخل مجلد <code>public</code>) ثم اضغط Redeploy.</p>
     </body>
     </html>
   `);
