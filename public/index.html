@@ -1,58 +1,86 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>لوحة فيصل</title><link rel="stylesheet" href="/style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>لوحة فيصل</title>
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main class="wrap">
-  <section id="login" class="panel narrow">
-    <h1>لوحة فيصل</h1><p class="muted">لوحة التحكم الخاصة ببوت Discord</p>
-    <label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label>
-    <button id="loginBtn">دخول</button><p id="loginError" class="error"></p>
-  </section>
-  <section id="dashboard" hidden>
-    <header><div><h1>لوحة فيصل</h1><p id="serverName" class="muted">جاري الاتصال...</p></div><button class="secondary" id="logoutBtn">تسجيل خروج</button></header>
-    <nav><button data-tab="welcome" class="active">الترحيب</button><button data-tab="tickets">التذاكر</button><button data-tab="announcement">إرسال رسالة</button><button data-tab="shortcuts">الاختصارات</button></nav>
-    <section id="welcome" class="panel tab">
-      <h2>إعدادات الترحيب</h2>
-      <label class="check"><input type="checkbox" id="wEnabled"> تفعيل الترحيب العام</label>
-      <label>روم الترحيب<select id="wChannel"></select></label>
-      <label>رسالة الترحيب<textarea id="wMessage" rows="3"></textarea></label>
-      <p class="hint">المتغيرات: {user} لمنشن العضو، {username} لاسمه، {server} لاسم السيرفر.</p>
-      <label class="check"><input type="checkbox" id="dmEnabled"> إرسال ترحيب في الخاص</label>
-      <label>رسالة الخاص<textarea id="dmMessage" rows="3"></textarea></label>
-      <label>صورة أو GIF (اختياري)<input type="file" id="welcomeFile" accept="image/png,image/jpeg,image/gif,image/webp"></label>
-      <button id="uploadBtn" class="secondary">رفع الصورة</button><span id="uploadStatus" class="hint"></span>
-      <input id="welcomeImage" type="hidden"><button id="saveWelcome">حفظ إعدادات الترحيب</button>
+  <main class="wrap">
+    <section id="login" class="panel narrow">
+      <h1>لوحة فيصل</h1>
+      <p class="muted">لوحة التحكم الخاصة ببوت Discord</p>
+      <label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label>
+      <button id="loginBtn">دخول</button>
+      <p id="loginError" class="error"></p>
     </section>
-    <section id="tickets" class="panel tab" hidden>
-      <h2>إعدادات التذاكر</h2>
-      <label class="check"><input type="checkbox" id="tEnabled"> تفعيل نظام التذاكر</label>
-      <label>روم نشر لوحة التذاكر<select id="tChannel"></select></label>
-      <label>رسالة لوحة التذاكر<textarea id="tPanelMessage" rows="2"></textarea></label>
-      <label>اسم زر فتح التذكرة<input id="tButtonLabel"></label>
-      <label>تصنيف التذاكر (اختياري)<select id="tCategory"></select></label>
-      <label>رتبة الإدارة المسموح لها بالاستلام والإغلاق<select id="tRole"></select></label>
-      <label>الرسالة داخل التذكرة<textarea id="tTicketMessage" rows="3"></textarea></label>
-      <label>اسم زر الاستلام<input id="tClaimLabel"></label>
-      <label>اسم زر الإغلاق<input id="tCloseLabel"></label>
-      <button id="saveTickets">حفظ إعدادات التذاكر</button><button id="publishPanel" class="secondary">نشر لوحة التذاكر في الروم المختار</button>
+
+    <section id="dashboard" hidden>
+      <header>
+        <div>
+          <h1>لوحة فيصل</h1>
+          <p id="serverName" class="muted">جاري الاتصال...</p>
+        </div>
+        <button class="secondary" id="logoutBtn">تسجيل خروج</button>
+      </header>
+
+      <nav>
+        <button data-tab="welcome" class="active">الترحيب</button>
+        <button data-tab="tickets">التذاكر</button>
+        <button data-tab="announcement">إرسال رسالة</button>
+        <button data-tab="shortcuts">الاختصارات</button>
+      </nav>
+
+      <section id="welcome" class="panel tab">
+        <h2>إعدادات الترحيب</h2>
+        <label class="check"><input type="checkbox" id="wEnabled"> تفعيل الترحيب العام</label>
+        <label>روم الترحيب<select id="wChannel"></select></label>
+        <label>رسالة الترحيب<textarea id="wMessage" rows="3"></textarea></label>
+        <p class="hint">المتغيرات: {user} لمنشن العضو، {username} لاسمه، {server} لاسم السيرفر.</p>
+        <label class="check"><input type="checkbox" id="dmEnabled"> إرسال ترحيب في الخاص</label>
+        <label>رسالة الخاص<textarea id="dmMessage" rows="3"></textarea></label>
+        <label>صورة أو GIF (اختياري)<input type="file" id="welcomeFile" accept="image/png,image/jpeg,image/gif,image/webp"></label>
+        <button id="uploadBtn" class="secondary">رفع الصورة</button>
+        <span id="uploadStatus" class="hint"></span>
+        <input id="welcomeImage" type="hidden">
+        <button id="saveWelcome">حفظ إعدادات الترحيب</button>
+      </section>
+
+      <section id="tickets" class="panel tab" hidden>
+        <h2>إعدادات التذاكر</h2>
+        <label class="check"><input type="checkbox" id="tEnabled"> تفعيل نظام التذاكر</label>
+        <label>روم نشر لوحة التذاكر<select id="tChannel"></select></label>
+        <label>رسالة لوحة التذاكر<textarea id="tPanelMessage" rows="2"></textarea></label>
+        <label>اسم زر فتح التذكرة<input id="tButtonLabel"></label>
+        <label>تصنيف التذاكر (اختياري)<select id="tCategory"></select></label>
+        <label>رتبة الإدارة المسموح لها بالاستلام والإغلاق<select id="tRole"></select></label>
+        <label>الرسالة داخل التذكرة<textarea id="tTicketMessage" rows="3"></textarea></label>
+        <label>اسم زر الاستلام<input id="tClaimLabel"></label>
+        <label>اسم زر الإغلاق<input id="tCloseLabel"></label>
+        <button id="saveTickets">حفظ إعدادات التذاكر</button>
+        <button id="publishPanel" class="secondary">نشر لوحة التذاكر في الروم المختار</button>
+      </section>
+
+      <section id="announcement" class="panel tab" hidden>
+        <h2>إرسال رسالة إلى روم</h2>
+        <label>اختر الروم<select id="aChannel"></select></label>
+        <label>الرسالة<textarea id="aMessage" rows="5" placeholder="اكتب رسالتك هنا..."></textarea></label>
+        <button id="sendAnnouncement">إرسال الرسالة</button>
+        <p class="hint">لتجنب الإزعاج ومخالفة سياسات Discord، الإرسال الجماعي للخاص غير متاح. استخدم روم إعلانات واضحاً بدلاً منه.</p>
+      </section>
+
+      <section id="shortcuts" class="panel tab" hidden>
+        <h2>الاختصارات العربية</h2>
+        <p class="hint">اكتب الكلمة في بداية الرسالة، ومنشن العضو عند الطرد أو الحظر. يجب تعيين رتبة مسموح لها لكل اختصار.</p>
+        <div id="shortcutRows"></div>
+        <button id="addShortcut" class="secondary">إضافة اختصار</button>
+        <button id="saveShortcuts">حفظ الاختصارات</button>
+      </section>
+
+      <p id="status" role="status"></p>
     </section>
-    <section id="announcement" class="panel tab" hidden>
-      <h2>إرسال رسالة إلى روم</h2>
-      <label>اختر الروم<select id="aChannel"></select></label>
-      <label>الرسالة<textarea id="aMessage" rows="5" placeholder="اكتب رسالتك هنا..."></textarea></label>
-      <button id="sendAnnouncement">إرسال الرسالة</button>
-      <p class="hint">لتجنب الإزعاج ومخالفة سياسات Discord، الإرسال الجماعي للخاص غير متاح. استخدم روم إعلانات واضحاً بدلاً منه.</p>
-    </section>
-    <section id="shortcuts" class="panel tab" hidden>
-      <h2>الاختصارات العربية</h2>
-      <p class="hint">اكتب الكلمة في بداية الرسالة، ومنشن العضو عند الطرد أو الحظر. يجب تعيين رتبة مسموح لها لكل اختصار.</p>
-      <div id="shortcutRows"></div><button id="addShortcut" class="secondary">إضافة اختصار</button><button id="saveShortcuts">حفظ الاختصارات</button>
-    </section>
-    <p id="status" role="status"></p>
-  </section>
-</main>
-<script src="/main.js"></script>
-</body></html>
+  </main>
+  <script src="/main.js"></script>
+</body>
+</html>
