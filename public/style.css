@@ -1,1 +1,153 @@
-:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#101116;color:#f5f5f7}*{box-sizing:border-box}body{margin:0;padding:22px}.wrap{max-width:850px;margin:auto}.panel{background:#1b1d25;border:1px solid #343744;border-radius:18px;padding:22px;margin:18px 0}.narrow{max-width:440px;margin:9vh auto}header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{margin:0 0 5px}h2{margin-top:0}nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}button{border:0;border-radius:10px;padding:12px 18px;background:#3977f6;color:white;font-weight:700;cursor:pointer;margin:5px 5px 5px 0}button.secondary,nav button{background:#303440}nav button.active{background:#3977f6}label{display:block;margin:15px 0;font-weight:600}input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:7px;background:#11131a;border:1px solid #454957;color:#fff;border-radius:9px;padding:12px;font:inherit}input[type=checkbox]{margin-left:8px;transform:scale(1.2)}.check{display:flex;align-items:center}.muted,.hint{color:#a7adba}.hint{font-size:.9rem}.error{color:#ff8b8b}.shortcut{display:grid;grid-template-columns:1fr 1fr 1.3fr auto;gap:8px;align-items:end;border-bottom:1px solid #3a3d48;padding:10px 0}.shortcut label{margin:0}.shortcut button{background:#713b45}@media(max-width:600px){body{padding:12px}.panel{padding:16px}.shortcut{grid-template-columns:1fr 1fr}.shortcut button{grid-column:1/-1}}
+:root {
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #101116;
+  color: #f5f5f7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 22px;
+}
+
+.wrap {
+  max-width: 850px;
+  margin: auto;
+}
+
+.panel {
+  background: #1b1d25;
+  border: 1px solid #343744;
+  border-radius: 18px;
+  padding: 22px;
+  margin: 18px 0;
+}
+
+.narrow {
+  max-width: 440px;
+  margin: 9vh auto;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+h1 {
+  margin: 0 0 5px;
+}
+
+h2 {
+  margin-top: 0;
+}
+
+nav {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 20px 0;
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  background: #3977f6;
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+  margin: 5px 5px 5px 0;
+}
+
+button.secondary,
+nav button {
+  background: #303440;
+}
+
+nav button.active {
+  background: #3977f6;
+}
+
+label {
+  display: block;
+  margin: 15px 0;
+  font-weight: 600;
+}
+
+input:not([type=checkbox]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  background: #11131a;
+  border: 1px solid #454957;
+  color: #fff;
+  border-radius: 9px;
+  padding: 12px;
+  font: inherit;
+}
+
+input[type=checkbox] {
+  margin-left: 8px;
+  transform: scale(1.2);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+}
+
+.muted,
+.hint {
+  color: #a7adba;
+}
+
+.hint {
+  font-size: .9rem;
+}
+
+.error {
+  color: #ff8b8b;
+}
+
+.shortcut {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.3fr auto;
+  gap: 8px;
+  align-items: end;
+  border-bottom: 1px solid #3a3d48;
+  padding: 10px 0;
+}
+
+.shortcut label {
+  margin: 0;
+}
+
+.shortcut button {
+  background: #713b45;
+}
+
+@media (max-width: 600px) {
+  body {
+    padding: 12px;
+  }
+
+  .panel {
+    padding: 16px;
+  }
+
+  .shortcut {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .shortcut button {
+    grid-column: 1/-1;
+  }
+}
