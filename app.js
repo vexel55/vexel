@@ -5,7 +5,6 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
-const { createCanvas } = require("canvas");
 const {
   Client,
   GatewayIntentBits,
@@ -32,12 +31,14 @@ const PORT = Number(process.env.PORT || 8080);
 const HOST = "0.0.0.0";
 const DATA_DIR = path.join(__dirname, "data");
 const UPLOAD_DIR = path.join(__dirname, "uploads");
+const CAPTCHA_DIR = path.join(UPLOAD_DIR, "captchas");
 const PUBLIC_DIR = path.join(__dirname, "public");
 const INDEX_FILE = path.join(PUBLIC_DIR, "index.html");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+fs.mkdirSync(CAPTCHA_DIR, { recursive: true });
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 
 if (!fs.existsSync(INDEX_FILE)) {
@@ -195,44 +196,21 @@ function addPoints(userId, delta) {
 
 const pendingVerifications = new Map();
 
-function generateCaptchaBuffer(code) {
-  const canvas = createCanvas(220, 80);
-  const ctx = canvas.getContext("2d");
-
-  ctx.fillStyle = "#141824";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  for (let i = 0; i < 14; i++) {
-    ctx.strokeStyle = `hsl(${Math.floor(Math.random() * 360)}, 75%, 55%)`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(Math.random() * canvas.width, Math.random() * canvas.height);
-    ctx.lineTo(Math.random() * canvas.width, Math.random() * canvas.height);
-    ctx.stroke();
-  }
-
-  for (let i = 0; i < 160; i++) {
-    ctx.fillStyle = `rgba(255,255,255,${(Math.random() * 0.35 + 0.1).toFixed(2)})`;
-    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
-  }
-
-  String(code).split("").forEach((ch, idx) => {
-    ctx.save();
-    const x = 35 + idx * 42;
-    const y = 48 + (Math.random() * 10 - 5);
-    const angle = Math.random() * 0.45 - 0.22;
-    ctx.translate(x, y);
-    ctx.rotate(angle);
-    ctx.font = "bold 36px sans-serif";
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#3b78f6";
-    ctx.lineWidth = 2;
-    ctx.strokeText(ch, 0, 0);
-    ctx.fillText(ch, 0, 0);
-    ctx.restore();
+function pickRandomCaptchaImage() {
+  const allowed = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+  const files = fs.readdirSync(CAPTCHA_DIR).filter(f => {
+    const ext = path.extname(f).toLowerCase();
+    const code = path.basename(f, ext);
+    return allowed.includes(ext) && /^\d{4}$/.test(code);
   });
-
-  return canvas.toBuffer("image/png");
+  if (!files.length) return null;
+  const chosen = files[Math.floor(Math.random() * files.length)];
+  const ext = path.extname(chosen).toLowerCase();
+  return {
+    code: path.basename(chosen, ext),
+    filePath: path.join(CAPTCHA_DIR, chosen),
+    fileName: chosen
+  };
 }
 
 const client = new Client({
@@ -343,18 +321,23 @@ async function runFlexibleAction(interaction, item, scope) {
   }
 
   if (actType === "pay_captcha") {
-    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const captcha = pickRandomCaptchaImage();
+    if (!captcha) {
+      return interaction.reply({
+        content: "لا توجد صور تحقق مرفوعة في مجلد `uploads/captchas` (مثال: `3093.png`).",
+        flags: MessageFlags.Ephemeral
+      });
+    }
     const key = `${g.id}:${interaction.channelId}:${interaction.user.id}`;
     pendingVerifications.set(key, {
-      code,
+      code: captcha.code,
       item,
       scope,
       expiresAt: Date.now() + 2 * 60 * 1000
     });
-    const imgBuf = generateCaptchaBuffer(code);
     return interaction.reply({
-      content: `لإتمام **${item.label}**، اكتب الأرقام الظاهرة في الصورة داخل هذا الروم خلال دقيقتين:`,
-      files: [{ attachment: imgBuf, name: "verify.png" }],
+      content: `لإتمام **${item.label}**، اكتب رقم الصورة الظاهرة في هذا الروم خلال دقيقتين:`,
+      files: [{ attachment: captcha.filePath, name: captcha.fileName }],
       flags: MessageFlags.Ephemeral
     });
   }
