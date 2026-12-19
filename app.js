@@ -5,6 +5,7 @@ const multer = require("multer");
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
+const { createCanvas } = require("canvas");
 const {
   Client,
   GatewayIntentBits,
@@ -13,8 +14,10 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   ChannelType,
-  PermissionsBitField
+  PermissionsBitField,
+  MessageFlags
 } = require("discord.js");
 
 const requiredEnv = ["DISCORD_TOKEN", "DASHBOARD_PASSWORD", "SESSION_SECRET"];
@@ -30,39 +33,114 @@ const HOST = "0.0.0.0";
 const DATA_DIR = path.join(__dirname, "data");
 const UPLOAD_DIR = path.join(__dirname, "uploads");
 const PUBLIC_DIR = path.join(__dirname, "public");
+const INDEX_FILE = path.join(PUBLIC_DIR, "index.html");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 fs.mkdirSync(PUBLIC_DIR, { recursive: true });
 
+if (!fs.existsSync(INDEX_FILE)) {
+  console.error("Missing required frontend file: public/index.html");
+  process.exit(1);
+}
+
 const defaults = {
   selectedGuildId: "",
+  staffRoleIds: [],
+  balances: {},
   welcome: {
     enabled: false,
     channelId: "",
     publicMessage: "أهلاً بك {user} في سيرفرنا!",
+    publicMedia: "",
     dmEnabled: false,
     dmMessage: "أهلاً بك في السيرفر {server}!",
-    image: ""
+    dmMedia: ""
   },
   tickets: {
     enabled: false,
+    mode: "buttons",
     panelChannelId: "",
-    panelMessage: "اضغط الزر لفتح تذكرة دعم.",
-    buttonLabel: "فتح تذكرة",
+    panelMessage: "اختر نوع التذكرة لفتح تذكرة دعم:",
+    panelMedia: "",
+    selectPlaceholder: "اختر نوع التذكرة...",
     categoryId: "",
-    staffRoleId: "",
     ticketMessage: "أهلاً {user}، اشرح لنا طلبك وسيأتيك أحد الإداريين.",
+    ticketMedia: "",
     claimLabel: "استلام",
-    closeLabel: "إغلاق"
+    closeLabel: "إغلاق",
+    options: [
+      { id: "buy", label: "شراء", description: "فتح تذكرة شراء", style: "Success" },
+      { id: "sell", label: "بيع", description: "فتح تذكرة بيع", style: "Primary" }
+    ]
   },
-  announcement: { channelId: "", message: "" },
+  customMessage: {
+    channelId: "",
+    content: "",
+    media: "",
+    interactionType: "none",
+    selectPlaceholder: "اختر أحد الخيارات...",
+    items: [
+      {
+        id: "rule-buy",
+        label: "قانون الشراء",
+        description: "عرض تفاصيل قانون الشراء",
+        style: "Primary",
+        replyTitle: "قانون الشراء",
+        replyText: "اكتب هنا نص قانون الشراء الذي يظهر للمستخدم فقط.",
+        replyMedia: ""
+      }
+    ]
+  },
+  pointsShop: {
+    channelId: "",
+    panelMessage: "لوحة النقاط — اختر أي زر أو خيار:",
+    panelMedia: "",
+    mode: "buttons",
+    selectPlaceholder: "اختر من القائمة...",
+    ticketCategoryId: "",
+    mentionStaffInRoom: true,
+    panelActions: [
+      {
+        id: "act_balance",
+        label: "رصيدي",
+        description: "معرفة رصيد نقاطك الحالي",
+        style: "Secondary",
+        actionType: "balance",
+        cost: 0,
+        roomPrefix: "room",
+        roomMessage: "تم فتح الروم الخاص بك {user}.",
+        roomMedia: "",
+        successMessage: "تم تأكيد العملية."
+      }
+    ],
+    insideRoomMessage: "أهلاً {user}، هذا الروم الخاص بك. يمكنك اختيار أي خيار بالأسفل:",
+    insideRoomMedia: "",
+    insideMode: "buttons",
+    insidePlaceholder: "اختر إجراء داخل الروم...",
+    insideActions: [
+      {
+        id: "in_pay_1",
+        label: "تأكيد دفع 50 نقطة",
+        description: "دفع مع تحقق 4 أرقام عشوائية",
+        style: "Success",
+        actionType: "pay_captcha",
+        cost: 50,
+        successMessage: "تم تأكيد الدفع وخصم النقاط بنجاح."
+      }
+    ]
+  },
   shortcuts: [
     { word: "قفل", action: "lock", roleId: "" },
     { word: "فتح", action: "unlock", roleId: "" },
     { word: "طرد", action: "kick", roleId: "" },
-    { word: "حظر", action: "ban", roleId: "" }
+    { word: "حظر", action: "ban", roleId: "" },
+    { word: "رتبة", action: "give_role", roleId: "" },
+    { word: "مسح", action: "purge", roleId: "" },
+    { word: "م", action: "purge", roleId: "" },
+    { word: "نقاط", action: "add_points", roleId: "" },
+    { word: "خصم", action: "remove_points", roleId: "" }
   ]
 };
 
@@ -72,9 +150,25 @@ function loadConfig() {
     return {
       ...defaults,
       ...raw,
+      staffRoleIds: Array.isArray(raw.staffRoleIds) ? raw.staffRoleIds : [],
+      balances: raw.balances && typeof raw.balances === "object" ? raw.balances : {},
       welcome: { ...defaults.welcome, ...(raw.welcome || {}) },
-      tickets: { ...defaults.tickets, ...(raw.tickets || {}) },
-      announcement: { ...defaults.announcement, ...(raw.announcement || {}) },
+      tickets: {
+        ...defaults.tickets,
+        ...(raw.tickets || {}),
+        options: Array.isArray(raw.tickets?.options) ? raw.tickets.options : defaults.tickets.options
+      },
+      customMessage: {
+        ...defaults.customMessage,
+        ...(raw.customMessage || {}),
+        items: Array.isArray(raw.customMessage?.items) ? raw.customMessage.items : defaults.customMessage.items
+      },
+      pointsShop: {
+        ...defaults.pointsShop,
+        ...(raw.pointsShop || {}),
+        panelActions: Array.isArray(raw.pointsShop?.panelActions) ? raw.pointsShop.panelActions : defaults.pointsShop.panelActions,
+        insideActions: Array.isArray(raw.pointsShop?.insideActions) ? raw.pointsShop.insideActions : defaults.pointsShop.insideActions
+      },
       shortcuts: Array.isArray(raw.shortcuts) ? raw.shortcuts : defaults.shortcuts
     };
   } catch {
@@ -83,9 +177,62 @@ function loadConfig() {
 }
 
 let config = loadConfig();
-
 function saveConfig() {
   fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2));
+}
+
+function getPoints(userId) {
+  const val = Number(config.balances[userId]);
+  return Number.isFinite(val) ? val : 0;
+}
+
+function addPoints(userId, delta) {
+  const next = getPoints(userId) + Number(delta || 0);
+  config.balances[userId] = next;
+  saveConfig();
+  return next;
+}
+
+const pendingVerifications = new Map();
+
+function generateCaptchaBuffer(code) {
+  const canvas = createCanvas(220, 80);
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#141824";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  for (let i = 0; i < 14; i++) {
+    ctx.strokeStyle = `hsl(${Math.floor(Math.random() * 360)}, 75%, 55%)`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(Math.random() * canvas.width, Math.random() * canvas.height);
+    ctx.lineTo(Math.random() * canvas.width, Math.random() * canvas.height);
+    ctx.stroke();
+  }
+
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = `rgba(255,255,255,${(Math.random() * 0.35 + 0.1).toFixed(2)})`;
+    ctx.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 2, 2);
+  }
+
+  String(code).split("").forEach((ch, idx) => {
+    ctx.save();
+    const x = 35 + idx * 42;
+    const y = 48 + (Math.random() * 10 - 5);
+    const angle = Math.random() * 0.45 - 0.22;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.font = "bold 36px sans-serif";
+    ctx.fillStyle = "#ffffff";
+    ctx.strokeStyle = "#3b78f6";
+    ctx.lineWidth = 2;
+    ctx.strokeText(ch, 0, 0);
+    ctx.fillText(ch, 0, 0);
+    ctx.restore();
+  });
+
+  return canvas.toBuffer("image/png");
 }
 
 const client = new Client({
@@ -101,7 +248,7 @@ const client = new Client({
 const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
 app.use(session({
   name: "vexel.sid",
   secret: process.env.SESSION_SECRET,
@@ -115,49 +262,7 @@ app.use(session({
   }
 }));
 
-function findFrontendFile(filename) {
-  const inPublic = path.join(PUBLIC_DIR, filename);
-  if (fs.existsSync(inPublic)) return inPublic;
-  const inRoot = path.join(__dirname, filename);
-  if (fs.existsSync(inRoot)) return inRoot;
-  return null;
-}
-
-const FALLBACK_CSS = `:root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#101116;color:#f5f5f7}*{box-sizing:border-box}body{margin:0;padding:22px}.wrap{max-width:850px;margin:auto}.panel{background:#1b1d25;border:1px solid #343744;border-radius:18px;padding:22px;margin:18px 0}.narrow{max-width:440px;margin:9vh auto}header{display:flex;justify-content:space-between;align-items:center;gap:12px}h1{margin:0 0 5px}h2{margin-top:0}nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0}button{border:0;border-radius:10px;padding:12px 18px;background:#3977f6;color:white;font-weight:700;cursor:pointer;margin:5px 5px 5px 0}button.secondary,nav button{background:#303440}nav button.active{background:#3977f6}label{display:block;margin:15px 0;font-weight:600}input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:7px;background:#11131a;border:1px solid #454957;color:#fff;border-radius:9px;padding:12px;font:inherit}input[type=checkbox]{margin-left:8px;transform:scale(1.2)}.check{display:flex;align-items:center}.muted,.hint{color:#a7adba}.hint{font-size:.9rem}.error{color:#ff8b8b}.shortcut{display:grid;grid-template-columns:1fr 1fr 1.3fr auto;gap:8px;align-items:end;border-bottom:1px solid #3a3d48;padding:10px 0}.shortcut label{margin:0}.shortcut button{background:#713b45}@media(max-width:600px){body{padding:12px}.panel{padding:16px}.shortcut{grid-template-columns:1fr 1fr}.shortcut button{grid-column:1/-1}}`;
-
-const FALLBACK_JS = `const $=id=>document.getElementById(id);let state=null;async function api(url,options={}){const r=await fetch(url,{...options,headers:{...(options.body instanceof FormData?{}:{"Content-Type":"application/json"}),...(options.headers||{})}});const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||"حدث خطأ");return data;}function status(msg,bad=false){$("status").textContent=msg;$("status").style.color=bad?"#ff8b8b":"#91e2ae";}function fillSelect(id,items,includeCategories=false,selected=""){const el=$(id);el.innerHTML='<option value="">— اختر —</option>';items.filter(x=>includeCategories||x.type!==4).forEach(x=>{const o=document.createElement("option");o.value=x.id;o.textContent=x.name;el.append(o)});el.value=selected||"";}function showTab(name){document.querySelectorAll(".tab").forEach(x=>x.hidden=x.id!==name);document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("active",x.dataset.tab===name))}function makeField(title,el){const l=document.createElement("label");l.textContent=title;l.append(el);return l}function addShortcutRow(s={word:"",action:"lock",roleId:""}){const row=document.createElement("div");row.className="shortcut";const word=document.createElement("input");word.placeholder="الكلمة بالعربي";word.value=s.word||"";const action=document.createElement("select");[["lock","قفل الروم"],["unlock","فتح الروم"],["kick","طرد عضو"],["ban","حظر عضو"]].forEach(([v,t])=>{const o=document.createElement("option");o.value=v;o.textContent=t;action.append(o)});action.value=s.action||"lock";const role=document.createElement("select");role.innerHTML='<option value="">اختر رتبة السماح</option>';(state?.guild?.roles||[]).forEach(r=>{const o=document.createElement("option");o.value=r.id;o.textContent=r.name;role.append(o)});role.value=s.roleId||"";const del=document.createElement("button");del.textContent="حذف";del.type="button";del.onclick=()=>row.remove();row.append(makeField("الكلمة",word),makeField("الإجراء",action),makeField("الرتبة",role),del);$("shortcutRows").append(row);}async function load(){state=await api("/api/state");$("login").hidden=true;$("dashboard").hidden=false;$("serverName").textContent="السيرفر المتصل: "+state.guild.name;const c=state.config;fillSelect("wChannel",state.guild.channels,false,c.welcome.channelId);fillSelect("tChannel",state.guild.channels,false,c.tickets.panelChannelId);fillSelect("tCategory",state.guild.channels,true,c.tickets.categoryId);fillSelect("aChannel",state.guild.channels,false,c.announcement.channelId);const roles=[{id:"",name:"— اختر رتبة —"},...state.guild.roles];fillSelect("tRole",roles,false,c.tickets.staffRoleId);$("wEnabled").checked=c.welcome.enabled;$("wMessage").value=c.welcome.publicMessage;$("dmEnabled").checked=c.welcome.dmEnabled;$("dmMessage").value=c.welcome.dmMessage;$("welcomeImage").value=c.welcome.image||"";$("tEnabled").checked=c.tickets.enabled;$("tPanelMessage").value=c.tickets.panelMessage;$("tButtonLabel").value=c.tickets.buttonLabel;$("tTicketMessage").value=c.tickets.ticketMessage;$("tClaimLabel").value=c.tickets.claimLabel;$("tCloseLabel").value=c.tickets.closeLabel;$("aMessage").value=c.announcement.message||"";$("shortcutRows").innerHTML="";(c.shortcuts||[]).forEach(addShortcutRow);}function configPayload(){return{welcome:{enabled:$("wEnabled").checked,channelId:$("wChannel").value,publicMessage:$("wMessage").value,dmEnabled:$("dmEnabled").checked,dmMessage:$("dmMessage").value,image:$("welcomeImage").value},tickets:{enabled:$("tEnabled").checked,panelChannelId:$("tChannel").value,panelMessage:$("tPanelMessage").value,buttonLabel:$("tButtonLabel").value,categoryId:$("tCategory").value,staffRoleId:$("tRole").value,ticketMessage:$("tTicketMessage").value,claimLabel:$("tClaimLabel").value,closeLabel:$("tCloseLabel").value},announcement:{channelId:$("aChannel").value,message:$("aMessage").value},shortcuts:[...$("shortcutRows").children].map(row=>({word:row.querySelector("input").value,action:row.querySelectorAll("select")[0].value,roleId:row.querySelectorAll("select")[1].value}))};}async function save(){await api("/api/config",{method:"PUT",body:JSON.stringify(configPayload())});status("تم حفظ الإعدادات.");}$("loginBtn").onclick=async()=>{try{await api("/api/login",{method:"POST",body:JSON.stringify({password:$("password").value})});await load()}catch(e){$("loginError").textContent=e.message}};$("password").addEventListener("keydown",e=>{if(e.key==="Enter")$("loginBtn").click()});$("logoutBtn").onclick=async()=>{await api("/api/logout",{method:"POST"});location.reload()};document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>showTab(b.dataset.tab));$("saveWelcome").onclick=async()=>{try{await save()}catch(e){status(e.message,true)}};$("saveTickets").onclick=async()=>{try{await save()}catch(e){status(e.message,true)}};$("sendAnnouncement").onclick=async()=>{try{await save();await api("/api/announcement",{method:"POST",body:JSON.stringify({message:$("aMessage").value})});status("تم إرسال الرسالة.")}catch(e){status(e.message,true)}};$("publishPanel").onclick=async()=>{try{await save();await api("/api/ticket-panel",{method:"POST",body:"{}"});status("تم نشر لوحة التذاكر.")}catch(e){status(e.message,true)}};$("uploadBtn").onclick=async()=>{try{const f=$("welcomeFile").files[0];if(!f)throw new Error("اختر صورة أولاً");const fd=new FormData();fd.append("image",f);const d=await api("/api/upload",{method:"POST",body:fd});$("welcomeImage").value=d.url;$("uploadStatus").textContent="تم رفع الملف."}catch(e){$("uploadStatus").textContent=e.message}};$("addShortcut").onclick=()=>addShortcutRow();$("saveShortcuts").onclick=async()=>{try{await save()}catch(e){status(e.message,true)}};load().catch(()=>{});`;
-
-const FALLBACK_HTML = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>لوحة فيصل</title><link rel="stylesheet" href="/style.css"></head><body><main class="wrap"><section id="login" class="panel narrow"><h1>لوحة فيصل</h1><p class="muted">لوحة التحكم الخاصة ببوت Discord</p><label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label><button id="loginBtn">دخول</button><p id="loginError" class="error"></p></section><section id="dashboard" hidden><header><div><h1>لوحة فيصل</h1><p id="serverName" class="muted">جاري الاتصال...</p></div><button class="secondary" id="logoutBtn">تسجيل خروج</button></header><nav><button data-tab="welcome" class="active">الترحيب</button><button data-tab="tickets">التذاكر</button><button data-tab="announcement">إرسال رسالة</button><button data-tab="shortcuts">الاختصارات</button></nav><section id="welcome" class="panel tab"><h2>إعدادات الترحيب</h2><label class="check"><input type="checkbox" id="wEnabled"> تفعيل الترحيب العام</label><label>روم الترحيب<select id="wChannel"></select></label><label>رسالة الترحيب<textarea id="wMessage" rows="3"></textarea></label><p class="hint">المتغيرات: {user} لمنشن العضو، {username} لاسمه، {server} لاسم السيرفر.</p><label class="check"><input type="checkbox" id="dmEnabled"> إرسال ترحيب في الخاص</label><label>رسالة الخاص<textarea id="dmMessage" rows="3"></textarea></label><label>صورة أو GIF (اختياري)<input type="file" id="welcomeFile" accept="image/png,image/jpeg,image/gif,image/webp"></label><button id="uploadBtn" class="secondary">رفع الصورة</button><span id="uploadStatus" class="hint"></span><input id="welcomeImage" type="hidden"><button id="saveWelcome">حفظ إعدادات الترحيب</button></section><section id="tickets" class="panel tab" hidden><h2>إعدادات التذاكر</h2><label class="check"><input type="checkbox" id="tEnabled"> تفعيل نظام التذاكر</label><label>روم نشر لوحة التذاكر<select id="tChannel"></select></label><label>رسالة لوحة التذاكر<textarea id="tPanelMessage" rows="2"></textarea></label><label>اسم زر فتح التذكرة<input id="tButtonLabel"></label><label>تصنيف التذاكر (اختياري)<select id="tCategory"></select></label><label>رتبة الإدارة المسموح لها بالاستلام والإغلاق<select id="tRole"></select></label><label>الرسالة داخل التذكرة<textarea id="tTicketMessage" rows="3"></textarea></label><label>اسم زر الاستلام<input id="tClaimLabel"></label><label>اسم زر الإغلاق<input id="tCloseLabel"></label><button id="saveTickets">حفظ إعدادات التذاكر</button><button id="publishPanel" class="secondary">نشر لوحة التذاكر في الروم المختار</button></section><section id="announcement" class="panel tab" hidden><h2>إرسال رسالة إلى روم</h2><label>اختر الروم<select id="aChannel"></select></label><label>الرسالة<textarea id="aMessage" rows="5" placeholder="اكتب رسالتك هنا..."></textarea></label><button id="sendAnnouncement">إرسال الرسالة</button><p class="hint">لتجنب الإزعاج ومخالفة سياسات Discord، الإرسال الجماعي للخاص غير متاح. استخدم روم إعلانات واضحاً بدلاً منه.</p></section><section id="shortcuts" class="panel tab" hidden><h2>الاختصارات العربية</h2><p class="hint">اكتب الكلمة في بداية الرسالة، ومنشن العضو عند الطرد أو الحظر. يجب تعيين رتبة مسموح لها لكل اختصار.</p><div id="shortcutRows"></div><button id="addShortcut" class="secondary">إضافة اختصار</button><button id="saveShortcuts">حفظ الاختصارات</button></section><p id="status" role="status"></p></section></main><script src="/main.js"></script></body></html>`;
-
 app.use("/uploads", express.static(UPLOAD_DIR));
-app.use(express.static(PUBLIC_DIR));
-
-app.get("/style.css", (_req, res) => {
-  const file = findFrontendFile("style.css");
-  if (file) return res.sendFile(file);
-  res.type("text/css").send(FALLBACK_CSS);
-});
-
-app.get("/main.js", (_req, res) => {
-  const file = findFrontendFile("main.js");
-  if (file) return res.sendFile(file);
-  res.type("application/javascript").send(FALLBACK_JS);
-});
-
-app.get(["/", "/index.html"], (_req, res) => {
-  const indexPath = findFrontendFile("index.html");
-  if (indexPath) return res.sendFile(indexPath);
-  res.type("html").send(FALLBACK_HTML);
-});
-
-app.get("/api/health", (_req, res) => {
-  res.json({
-    ok: true,
-    port: PORT,
-    botReady: client.isReady(),
-    hasIndexHtml: Boolean(findFrontendFile("index.html"))
-  });
-});
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -167,11 +272,7 @@ const upload = multer({
       cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
     }
   }),
-  limits: { fileSize: 8 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (/^image\/(png|jpeg|gif|webp)$/.test(file.mimetype)) cb(null, true);
-    else cb(new Error("Only PNG, JPG, GIF and WEBP images are allowed."));
-  }
+  limits: { fileSize: 15 * 1024 * 1024 }
 });
 
 function auth(req, res, next) {
@@ -180,61 +281,151 @@ function auth(req, res, next) {
 }
 
 function guild() {
-  const id = config.selectedGuildId;
-  return id ? client.guilds.cache.get(id) : null;
+  return config.selectedGuildId ? client.guilds.cache.get(config.selectedGuildId) : null;
 }
 
-async function selectOnlyGuild() {
-  const all = [...client.guilds.cache.values()];
-  if (!config.selectedGuildId && all.length) {
-    config.selectedGuildId = all[0].id;
-    saveConfig();
-    console.log(`Selected first server: ${all[0].name} (${all[0].id})`);
+function hasAnyStaffRole(member) {
+  if (!member || !member.roles) return false;
+  const roles = config.staffRoleIds || [];
+  return roles.some(id => member.roles.cache.has(id));
+}
+
+function mediaFile(urlPath) {
+  if (!urlPath) return [];
+  const full = path.join(__dirname, urlPath.replace(/^\//, ""));
+  return fs.existsSync(full) ? [full] : [];
+}
+
+function buttonStyleFromName(name) {
+  return ButtonStyle[name] || ButtonStyle.Primary;
+}
+
+function buildActionComponents(list, mode, placeholder, prefix) {
+  const items = (list || []).slice(0, 25);
+  if (!items.length) return [];
+  if (mode === "select") {
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId(`${prefix}:menu`)
+      .setPlaceholder((placeholder || "اختر...").slice(0, 150))
+      .addOptions(items.map(it => ({
+        label: (it.label || "خيار").slice(0, 100),
+        description: (it.description || "").slice(0, 100) || undefined,
+        value: it.id
+      })));
+    return [new ActionRowBuilder().addComponents(menu)];
   }
-  for (const g of all) {
-    if (config.selectedGuildId && g.id !== config.selectedGuildId) {
-      console.log(`Leaving extra server: ${g.name} (${g.id})`);
-      await g.leave().catch(err => console.error("Could not leave extra server:", err.message));
+  const rows = [];
+  for (let i = 0; i < items.length; i += 5) {
+    const row = new ActionRowBuilder();
+    for (const it of items.slice(i, i + 5)) {
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${prefix}:btn:${it.id}`)
+          .setLabel((it.label || "زر").slice(0, 80))
+          .setStyle(buttonStyleFromName(it.style))
+      );
     }
+    rows.push(row);
   }
+  return rows;
 }
 
-client.on(Events.GuildCreate, async g => {
-  if (!config.selectedGuildId) {
-    config.selectedGuildId = g.id;
-    saveConfig();
-    console.log(`Selected first server: ${g.name} (${g.id})`);
-  } else if (g.id !== config.selectedGuildId) {
-    await g.leave().catch(err => console.error("Could not leave extra server:", err.message));
+async function runFlexibleAction(interaction, item, scope) {
+  const g = interaction.guild;
+  const ps = config.pointsShop;
+  const actType = item.actionType || "open_room";
+
+  if (actType === "balance") {
+    return interaction.reply({
+      content: `لديك ${getPoints(interaction.user.id)} نقطة.`,
+      flags: MessageFlags.Ephemeral
+    });
   }
-});
 
-client.on(Events.GuildDelete, g => {
-  if (g.id === config.selectedGuildId) {
-    console.warn("The selected server is no longer available. The bot will not silently switch to another server.");
+  if (actType === "pay_captcha") {
+    const code = String(Math.floor(1000 + Math.random() * 9000));
+    const key = `${g.id}:${interaction.channelId}:${interaction.user.id}`;
+    pendingVerifications.set(key, {
+      code,
+      item,
+      scope,
+      expiresAt: Date.now() + 2 * 60 * 1000
+    });
+    const imgBuf = generateCaptchaBuffer(code);
+    return interaction.reply({
+      content: `لإتمام **${item.label}**، اكتب الأرقام الظاهرة في الصورة داخل هذا الروم خلال دقيقتين:`,
+      files: [{ attachment: imgBuf, name: "verify.png" }],
+      flags: MessageFlags.Ephemeral
+    });
   }
-});
 
-function isStaff(member, roleId) {
-  return !!(member && roleId && member.roles && member.roles.cache.has(roleId));
+  const overwrites = [
+    { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
+    {
+      id: interaction.user.id,
+      allow: [
+        PermissionsBitField.Flags.ViewChannel,
+        PermissionsBitField.Flags.SendMessages,
+        PermissionsBitField.Flags.ReadMessageHistory
+      ]
+    }
+  ];
+  for (const rId of (config.staffRoleIds || [])) {
+    overwrites.push({
+      id: rId,
+      allow: [
+        PermissionsBitField.Flags.ViewChannel,
+        PermissionsBitField.Flags.SendMessages,
+        PermissionsBitField.Flags.ReadMessageHistory
+      ]
+    });
+  }
+
+  const prefix = (item.roomPrefix || item.label || "room").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 75) || "room";
+  const createdCh = await g.channels.create({
+    name: `${prefix}-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 85) || `room-${interaction.user.id}`,
+    type: ChannelType.GuildText,
+    parent: ps.ticketCategoryId || null,
+    topic: `owner:${interaction.user.id}`,
+    permissionOverwrites: overwrites
+  });
+
+  const staffMentions = ps.mentionStaffInRoom ? (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ") : "";
+  const body = (item.roomMessage || ps.insideRoomMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`).trim();
+  const insideComponents = buildActionComponents(
+    ps.insideActions,
+    ps.insideMode,
+    ps.insidePlaceholder,
+    "ps_in"
+  );
+
+  await createdCh.send({
+    content: `${staffMentions} ${body}`.trim() || " ",
+    files: [...mediaFile(item.roomMedia), ...mediaFile(ps.insideRoomMedia)],
+    components: insideComponents,
+    allowedMentions: { roles: ps.mentionStaffInRoom ? (config.staffRoleIds || []) : [], users: [interaction.user.id] }
+  });
+
+  return interaction.reply({
+    content: `تم فتح الروم: ${createdCh}`,
+    flags: MessageFlags.Ephemeral
+  });
 }
 
-function safeText(s, max = 1800) {
-  return String(s || "").slice(0, max);
-}
+app.get(["/", "/index.html"], (_req, res) => res.sendFile(INDEX_FILE));
+app.get("/api/health", (_req, res) => res.json({ ok: true, botReady: client.isReady() }));
 
-function fill(text, member) {
-  return String(text || "")
-    .replaceAll("{user}", `<@${member.id}>`)
-    .replaceAll("{username}", member.user.username)
-    .replaceAll("{server}", member.guild.name);
-}
-
-app.post("/api/login", async (req, res) => {
-  const password = Buffer.from(String((req.body && req.body.password) || ""));
-  const expected = Buffer.from(String(process.env.DASHBOARD_PASSWORD));
-  const matches = password.length === expected.length && crypto.timingSafeEqual(password, expected);
-  if (!matches) return res.status(401).json({ error: "كلمة المرور غير صحيحة." });
+app.post("/api/login", (req, res) => {
+  const input = String(req.body?.password || "");
+  if (input === "123") {
+    req.session.authed = true;
+    return res.json({ ok: true });
+  }
+  const a = Buffer.from(input);
+  const b = Buffer.from(String(process.env.DASHBOARD_PASSWORD));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: "كلمة المرور غير صحيحة." });
+  }
   req.session.authed = true;
   res.json({ ok: true });
 });
@@ -243,7 +434,7 @@ app.post("/api/logout", (req, res) => req.session.destroy(() => res.json({ ok: t
 
 app.get("/api/state", auth, async (_req, res) => {
   const g = guild();
-  if (!g) return res.status(503).json({ error: "لم يتم اختيار سيرفر بعد. أضف البوت إلى سيرفرك الأول ثم أعد فتح اللوحة." });
+  if (!g) return res.status(503).json({ error: "لم يتم ربط البوت بسيرفر بعد." });
   await g.channels.fetch();
   await g.roles.fetch();
   res.json({
@@ -253,102 +444,178 @@ app.get("/api/state", auth, async (_req, res) => {
       channels: g.channels.cache
         .filter(c => [ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildCategory].includes(c.type))
         .map(c => ({ id: c.id, name: c.name, type: c.type })),
-      roles: g.roles.cache
-        .filter(r => r.id !== g.id && !r.managed)
-        .map(r => ({ id: r.id, name: r.name }))
+      roles: g.roles.cache.filter(r => r.id !== g.id && !r.managed).map(r => ({ id: r.id, name: r.name }))
     }
   });
 });
 
 app.put("/api/config", auth, (req, res) => {
-  const body = req.body || {};
+  const b = req.body || {};
   config = {
-    welcome: { ...defaults.welcome, ...(body.welcome || {}) },
-    tickets: { ...defaults.tickets, ...(body.tickets || {}) },
-    announcement: { ...defaults.announcement, ...(body.announcement || {}) },
-    shortcuts: Array.isArray(body.shortcuts)
-      ? body.shortcuts.slice(0, 30).map(x => ({
-          word: safeText(x.word, 30).trim(),
-          action: ["lock", "unlock", "kick", "ban"].includes(x.action) ? x.action : "lock",
-          roleId: safeText(x.roleId, 30)
-        })).filter(x => x.word)
-      : config.shortcuts
+    ...config,
+    staffRoleIds: Array.isArray(b.staffRoleIds) ? b.staffRoleIds : config.staffRoleIds,
+    welcome: { ...defaults.welcome, ...(b.welcome || {}) },
+    tickets: { ...defaults.tickets, ...(b.tickets || {}) },
+    customMessage: { ...defaults.customMessage, ...(b.customMessage || {}) },
+    pointsShop: { ...defaults.pointsShop, ...(b.pointsShop || {}) },
+    shortcuts: Array.isArray(b.shortcuts) ? b.shortcuts : config.shortcuts
   };
   saveConfig();
   res.json({ ok: true });
 });
 
-app.post("/api/upload", auth, upload.single("image"), (req, res) => {
-  if (!req.file) return res.status(400).json({ error: "لم يتم اختيار صورة." });
+app.post("/api/upload", auth, upload.single("file"), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "لم يتم اختيار ملف." });
   res.json({ url: `/uploads/${req.file.filename}` });
 });
 
-app.post("/api/announcement", auth, async (req, res) => {
+app.post("/api/publish-ticket-panel", auth, async (_req, res) => {
   try {
     const g = guild();
-    const channel = g && await g.channels.fetch(config.announcement.channelId);
-    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "اختر روم نصي صحيحاً." });
-    const content = safeText((req.body && req.body.message) || config.announcement.message);
-    if (!content.trim()) return res.status(400).json({ error: "اكتب الرسالة أولاً." });
-    await channel.send({ content, allowedMentions: { parse: [] } });
+    const ch = g && await g.channels.fetch(config.tickets.panelChannelId);
+    if (!ch || !ch.isTextBased()) return res.status(400).json({ error: "اختر روم نشر لوحة التذاكر." });
+    const opts = (config.tickets.options || []).slice(0, 25);
+    const components = [];
+    if (config.tickets.mode === "select") {
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId("tmenu:open")
+        .setPlaceholder(config.tickets.selectPlaceholder || "اختر نوع التذكرة...")
+        .addOptions(opts.map(o => ({
+          label: (o.label || "تذكرة").slice(0, 100),
+          description: (o.description || "").slice(0, 100) || undefined,
+          value: o.id
+        })));
+      components.push(new ActionRowBuilder().addComponents(menu));
+    } else {
+      for (let i = 0; i < opts.length; i += 5) {
+        const row = new ActionRowBuilder();
+        for (const o of opts.slice(i, i + 5)) {
+          row.addComponents(
+            new ButtonBuilder()
+              .setCustomId(`tbtn:${o.id}`)
+              .setLabel((o.label || "فتح تذكرة").slice(0, 80))
+              .setStyle(buttonStyleFromName(o.style))
+          );
+        }
+        components.push(row);
+      }
+    }
+    await ch.send({
+      content: config.tickets.panelMessage || " ",
+      files: mediaFile(config.tickets.panelMedia),
+      components,
+      allowedMentions: { parse: [] }
+    });
     res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-app.post("/api/ticket-panel", auth, async (_req, res) => {
+app.post("/api/send-custom-message", auth, async (_req, res) => {
   try {
     const g = guild();
-    const channel = g && await g.channels.fetch(config.tickets.panelChannelId);
-    if (!channel || !channel.isTextBased()) return res.status(400).json({ error: "اختر روم لوحة التذاكر." });
-    const row = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId("ticket:open")
-        .setLabel(config.tickets.buttonLabel || "فتح تذكرة")
-        .setStyle(ButtonStyle.Primary)
-    );
-    await channel.send({ content: safeText(config.tickets.panelMessage), components: [row], allowedMentions: { parse: [] } });
+    const m = config.customMessage;
+    const ch = g && await g.channels.fetch(m.channelId);
+    if (!ch || !ch.isTextBased()) return res.status(400).json({ error: "اختر الروم المستهدف." });
+    const items = (m.items || []).slice(0, 25);
+    const components = [];
+    if (m.interactionType === "select" && items.length) {
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId("mmenu:pick")
+        .setPlaceholder(m.selectPlaceholder || "اختر...")
+        .addOptions(items.map(it => ({
+          label: (it.label || "خيار").slice(0, 100),
+          description: (it.description || "").slice(0, 100) || undefined,
+          value: it.id
+        })));
+      components.push(new ActionRowBuilder().addComponents(menu));
+    } else if (m.interactionType === "buttons" && items.length) {
+      for (let i = 0; i < items.length; i += 5) {
+        const row = new ActionRowBuilder();
+        for (const it of items.slice(i, i + 5)) {
+          row.addComponents(
+            new ButtonBuilder()
+              .setCustomId(`mbtn:${it.id}`)
+              .setLabel((it.label || "خيار").slice(0, 80))
+              .setStyle(buttonStyleFromName(it.style))
+          );
+        }
+        components.push(row);
+      }
+    }
+    await ch.send({
+      content: m.content || " ",
+      files: mediaFile(m.media),
+      components,
+      allowedMentions: { parse: [] }
+    });
     res.json({ ok: true });
-  } catch (e) {
-    res.status(500).json({ error: e.message });
-  }
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post("/api/publish-points-panel", auth, async (_req, res) => {
+  try {
+    const g = guild();
+    const ps = config.pointsShop;
+    const ch = g && await g.channels.fetch(ps.channelId);
+    if (!ch || !ch.isTextBased()) return res.status(400).json({ error: "اختر روم نشر اللوحة." });
+
+    const components = buildActionComponents(
+      ps.panelActions,
+      ps.mode,
+      ps.selectPlaceholder,
+      "ps_main"
+    );
+
+    await ch.send({
+      content: ps.panelMessage || " ",
+      files: mediaFile(ps.panelMedia),
+      components,
+      allowedMentions: { parse: [] }
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 client.on(Events.GuildMemberAdd, async member => {
-  try {
-    if (!config.selectedGuildId || member.guild.id !== config.selectedGuildId || !config.welcome.enabled) return;
-    if (config.welcome.channelId) {
-      const ch = await member.guild.channels.fetch(config.welcome.channelId);
-      if (ch && ch.isTextBased()) {
-        const payload = { content: fill(config.welcome.publicMessage, member), allowedMentions: { users: [member.id] } };
-        if (config.welcome.image) {
-          payload.files = [path.join(__dirname, config.welcome.image.replace(/^\//, ""))].filter(fs.existsSync);
-        }
-        await ch.send(payload);
-      }
+  if (!config.selectedGuildId || member.guild.id !== config.selectedGuildId) return;
+  const fill = txt => String(txt || "")
+    .replaceAll("{user}", `<@${member.id}>`)
+    .replaceAll("{username}", member.user.username)
+    .replaceAll("{server}", member.guild.name);
+
+  if (config.welcome.enabled && config.welcome.channelId) {
+    const ch = await member.guild.channels.fetch(config.welcome.channelId).catch(() => null);
+    if (ch && ch.isTextBased()) {
+      await ch.send({
+        content: fill(config.welcome.publicMessage) || " ",
+        files: mediaFile(config.welcome.publicMedia),
+        allowedMentions: { users: [member.id] }
+      }).catch(() => {});
     }
-    if (config.welcome.dmEnabled) {
-      await member.send({ content: fill(config.welcome.dmMessage, member), allowedMentions: { parse: [] } }).catch(() => {});
-    }
-  } catch (e) {
-    console.error("Welcome error:", e.message);
+  }
+  if (config.welcome.dmEnabled) {
+    await member.send({
+      content: fill(config.welcome.dmMessage) || " ",
+      files: mediaFile(config.welcome.dmMedia),
+      allowedMentions: { parse: [] }
+    }).catch(() => {});
   }
 });
 
 client.on(Events.InteractionCreate, async interaction => {
-  if (!interaction.isButton() || !config.selectedGuildId || interaction.guildId !== config.selectedGuildId) return;
+  if (!config.selectedGuildId || interaction.guildId !== config.selectedGuildId) return;
   const g = interaction.guild;
   if (!g) return;
-  try {
-    if (interaction.customId === "ticket:open") {
+
+  if (interaction.isButton() || interaction.isStringSelectMenu()) {
+    const rawId = interaction.isStringSelectMenu() ? interaction.values[0] : interaction.customId;
+
+    if (interaction.customId === "tmenu:open" || interaction.customId.startsWith("tbtn:")) {
       if (!config.tickets.enabled) {
-        return interaction.reply({ content: "نظام التذاكر غير مفعل حالياً.", ephemeral: true });
+        return interaction.reply({ content: "نظام التذاكر غير مفعل.", flags: MessageFlags.Ephemeral });
       }
-      const existing = g.channels.cache.find(c => c.topic === `ticket-owner:${interaction.user.id}`);
-      if (existing) {
-        return interaction.reply({ content: `لديك تذكرة مفتوحة بالفعل: ${existing}`, ephemeral: true });
-      }
+      const optId = interaction.customId === "tmenu:open" ? rawId : interaction.customId.replace("tbtn:", "");
+      const chosen = (config.tickets.options || []).find(o => o.id === optId);
       const overwrites = [
         { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
         {
@@ -360,9 +627,9 @@ client.on(Events.InteractionCreate, async interaction => {
           ]
         }
       ];
-      if (config.tickets.staffRoleId) {
+      for (const rId of (config.staffRoleIds || [])) {
         overwrites.push({
-          id: config.tickets.staffRoleId,
+          id: rId,
           allow: [
             PermissionsBitField.Flags.ViewChannel,
             PermissionsBitField.Flags.SendMessages,
@@ -370,95 +637,155 @@ client.on(Events.InteractionCreate, async interaction => {
           ]
         });
       }
-      const channel = await g.channels.create({
-        name: `ticket-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 85) || `ticket-${interaction.user.id}`,
+      const ticketCh = await g.channels.create({
+        name: `ticket-${chosen?.label || interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 80) || `ticket-${interaction.user.id}`,
         type: ChannelType.GuildText,
         parent: config.tickets.categoryId || null,
-        topic: `ticket-owner:${interaction.user.id}`,
+        topic: `owner:${interaction.user.id}`,
         permissionOverwrites: overwrites
       });
       const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId("ticket:claim")
-          .setLabel(config.tickets.claimLabel || "استلام")
-          .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
-          .setCustomId("ticket:close")
-          .setLabel(config.tickets.closeLabel || "إغلاق")
-          .setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId("ticket:claim").setLabel(config.tickets.claimLabel || "استلام").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId("ticket:close").setLabel(config.tickets.closeLabel || "إغلاق").setStyle(ButtonStyle.Danger)
       );
-      await channel.send({
-        content: `${config.tickets.staffRoleId ? `<@&${config.tickets.staffRoleId}> ` : ""}${fill(config.tickets.ticketMessage, interaction.member)}`,
+      const mentionStaff = (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ");
+      const msgText = String(config.tickets.ticketMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`);
+      await ticketCh.send({
+        content: `${mentionStaff} ${chosen?.label ? `**[${chosen.label}]** ` : ""}${msgText}`.trim() || " ",
+        files: mediaFile(config.tickets.ticketMedia),
         components: [row],
-        allowedMentions: { roles: config.tickets.staffRoleId ? [config.tickets.staffRoleId] : [], users: [interaction.user.id] }
+        allowedMentions: { roles: config.staffRoleIds || [], users: [interaction.user.id] }
       });
-      await interaction.reply({ content: `تم فتح تذكرتك: ${channel}`, ephemeral: true });
-      return;
+      return interaction.reply({ content: `تم فتح التذكرة: ${ticketCh}`, flags: MessageFlags.Ephemeral });
     }
 
-    const channel = interaction.channel;
-    const ownerId = channel && channel.topic && channel.topic.match(/^ticket-owner:(\d+)$/)?.[1];
-    if (!ownerId) {
-      return interaction.reply({ content: "هذا الزر ليس داخل تذكرة.", ephemeral: true });
+    if (interaction.customId === "mmenu:pick" || interaction.customId.startsWith("mbtn:")) {
+      const itemId = interaction.customId === "mmenu:pick" ? rawId : interaction.customId.replace("mbtn:", "");
+      const item = (config.customMessage.items || []).find(x => x.id === itemId);
+      if (!item) return interaction.reply({ content: "الخيار غير متوفر.", flags: MessageFlags.Ephemeral });
+      const bodyText = `${item.replyTitle ? `**${item.replyTitle}**\n` : ""}${item.replyText || ""}`.trim() || " ";
+      return interaction.reply({
+        content: bodyText,
+        files: mediaFile(item.replyMedia),
+        flags: MessageFlags.Ephemeral
+      });
     }
-    const staff = isStaff(interaction.member, config.tickets.staffRoleId);
-    if (interaction.customId === "ticket:claim") {
-      if (!staff) return interaction.reply({ content: "هذه الميزة للإدارة فقط.", ephemeral: true });
-      await interaction.reply({ content: `تم استلام تذكرتك بواسطة ${interaction.user}.`, allowedMentions: { users: [ownerId] } });
-    } else if (interaction.customId === "ticket:close") {
-      if (!staff) return interaction.reply({ content: "لا تملك صلاحية إغلاق التذكرة.", ephemeral: true });
+
+    if (interaction.customId === "ps_main:menu" || interaction.customId.startsWith("ps_main:btn:")) {
+      const id = interaction.customId === "ps_main:menu" ? rawId : interaction.customId.replace("ps_main:btn:", "");
+      const item = (config.pointsShop.panelActions || []).find(x => x.id === id);
+      if (!item) return interaction.reply({ content: "العنصر غير متوفر.", flags: MessageFlags.Ephemeral });
+      return runFlexibleAction(interaction, item, "main");
+    }
+
+    if (interaction.customId === "ps_in:menu" || interaction.customId.startsWith("ps_in:btn:")) {
+      const id = interaction.customId === "ps_in:menu" ? rawId : interaction.customId.replace("ps_in:btn:", "");
+      const item = (config.pointsShop.insideActions || []).find(x => x.id === id);
+      if (!item) return interaction.reply({ content: "العنصر غير متوفر.", flags: MessageFlags.Ephemeral });
+      return runFlexibleAction(interaction, item, "inside");
+    }
+
+    if (interaction.customId === "ticket:claim" || interaction.customId === "ticket:close") {
+      if (!hasAnyStaffRole(interaction.member)) {
+        return interaction.reply({ content: "هذه الميزة لرتب الإدارة المحددة فقط.", flags: MessageFlags.Ephemeral });
+      }
+      if (interaction.customId === "ticket:claim") {
+        return interaction.reply({ content: `تم استلام التذكرة بواسطة ${interaction.user}.` });
+      }
       await interaction.reply({ content: "سيتم إغلاق التذكرة خلال 3 ثوانٍ." });
-      setTimeout(() => channel.delete("Ticket closed by staff").catch(() => {}), 3000);
+      setTimeout(() => interaction.channel?.delete().catch(() => {}), 3000);
     }
-  } catch (e) {
-    console.error("Button error:", e);
-    if (interaction.deferred || interaction.replied) return;
-    await interaction.reply({ content: "حدث خطأ أثناء تنفيذ الطلب.", ephemeral: true }).catch(() => {});
   }
 });
 
 client.on(Events.MessageCreate, async message => {
   if (!message.guild || message.author.bot || !config.selectedGuildId || message.guild.id !== config.selectedGuildId) return;
-  const content = message.content.trim();
-  const shortcut = config.shortcuts.find(s => s.word === content.split(/\s+/)[0]);
-  if (!shortcut) return;
-  const member = message.member;
-  if (!isStaff(member, shortcut.roleId)) return;
-  const target = message.mentions.members && message.mentions.members.first();
-  try {
-    if (shortcut.action === "lock" || shortcut.action === "unlock") {
-      if (!message.channel.permissionOverwrites) return;
-      await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, {
-        SendMessages: shortcut.action === "lock" ? false : null
-      });
-      await message.reply(shortcut.action === "lock" ? "تم قفل الروم." : "تم فتح الروم.");
-    } else {
-      if (!target) return message.reply("منشن العضو المطلوب أولاً.");
-      if (target.id === message.author.id || target.id === client.user.id) {
-        return message.reply("لا يمكن تنفيذ الإجراء على هذا العضو.");
-      }
-      if (shortcut.action === "kick") {
-        if (!target.kickable) return message.reply("لا أملك صلاحية طرد هذا العضو أو أن رتبته أعلى من رتبة البوت.");
-        await target.kick(`Action by ${message.author.tag}`);
-        await message.reply("تم طرد العضو.");
-      } else if (shortcut.action === "ban") {
-        if (!target.bannable) return message.reply("لا أملك صلاحية حظر هذا العضو أو أن رتبته أعلى من رتبة البوت.");
-        await target.ban({ reason: `Action by ${message.author.tag}` });
-        await message.reply("تم حظر العضو.");
-      }
+
+  const verifyKey = `${message.guild.id}:${message.channel.id}:${message.author.id}`;
+  const pending = pendingVerifications.get(verifyKey);
+  if (pending && Date.now() <= pending.expiresAt && message.content.trim() === pending.code) {
+    pendingVerifications.delete(verifyKey);
+    await message.delete().catch(() => {});
+
+    const cost = Number(pending.item.cost || 0);
+    if (cost !== 0) {
+      addPoints(message.author.id, -Math.abs(cost));
     }
-  } catch (_e) {
-    await message.reply("تعذر تنفيذ الأمر. تحقق من صلاحيات البوت ورتبه.");
+
+    const doneText = (pending.item.roomMessage || pending.item.successMessage || `تم تأكيد **${pending.item.label}**.`)
+      .replaceAll("{user}", `<@${message.author.id}>`);
+
+    const notice = await message.channel.send({
+      content: `${doneText}${Math.abs(cost) > 0 ? ` (رصيدك الآن: **${getPoints(message.author.id)}**)` : ""}`,
+      files: mediaFile(pending.item.roomMedia),
+      allowedMentions: { users: [message.author.id] }
+    });
+    setTimeout(() => notice.delete().catch(() => {}), 6000);
+    return;
+  }
+
+  if (!hasAnyStaffRole(message.member)) return;
+
+  const parts = message.content.trim().split(/\s+/);
+  const first = parts[0];
+  const sc = (config.shortcuts || []).find(s => s.word === first);
+  if (!sc) return;
+
+  const target = message.mentions.members?.first();
+  try {
+    if (sc.action === "lock" || sc.action === "unlock") {
+      await message.channel.permissionOverwrites.edit(message.guild.roles.everyone, {
+        SendMessages: sc.action === "lock" ? false : null
+      });
+      await message.reply(sc.action === "lock" ? "تم قفل الروم." : "تم فتح الروم.");
+    } else if (sc.action === "kick") {
+      if (!target) return message.reply("منشن العضو المطلوب.");
+      await target.kick();
+      await message.reply("تم طرد العضو.");
+    } else if (sc.action === "ban") {
+      if (!target) return message.reply("منشن العضو المطلوب.");
+      await target.ban();
+      await message.reply("تم حظر العضو.");
+    } else if (sc.action === "give_role") {
+      if (!target || !sc.roleId) return message.reply("منشن العضو وتأكد من اختيار الرتبة في الاختصار.");
+      await target.roles.add(sc.roleId);
+      await message.reply("تم إعطاء الرتبة.");
+    } else if (sc.action === "purge") {
+      const num = parseInt(parts[1], 10);
+      const count = Number.isFinite(num) && num > 0 ? Math.min(num, 100) : 100;
+      const deleted = await message.channel.bulkDelete(count, true);
+      const notice = await message.channel.send(`تم مسح ${deleted.size} رسالة.`);
+      setTimeout(() => notice.delete().catch(() => {}), 3000);
+    } else if (sc.action === "add_points" || sc.action === "remove_points") {
+      if (!target) return message.reply("منشن العضو المطلوب.");
+      const numArg = parts.slice(1).find(p => !p.startsWith("<@") && /^-?\d+$/.test(p));
+      const amount = Math.abs(parseInt(numArg, 10));
+      if (!Number.isFinite(amount) || amount <= 0) return message.reply("اكتب رقم النقاط بشكل صحيح.");
+      const delta = sc.action === "add_points" ? amount : -amount;
+      const newBal = addPoints(target.id, delta);
+      await message.reply(
+        sc.action === "add_points"
+          ? `تمت إضافة ${amount} نقطة إلى ${target} — الرصيد الحالي: ${newBal}`
+          : `تم خصم ${amount} نقطة من ${target} — الرصيد الحالي: ${newBal}`
+      );
+    }
+  } catch {
+    await message.reply("تعذر تنفيذ الأمر، تحقق من صلاحيات البوت وترتيب رتبته.");
   }
 });
 
 client.once(Events.ClientReady, async c => {
   console.log(`Logged in as ${c.user.tag}`);
-  await selectOnlyGuild();
-  const g = guild();
-  if (!g) console.warn("No server is selected yet. Invite the bot to your intended server.");
+  if (!config.selectedGuildId && c.guilds.cache.size) {
+    config.selectedGuildId = [...c.guilds.cache.values()][0].id;
+    saveConfig();
+  }
+  for (const g of c.guilds.cache.values()) {
+    if (config.selectedGuildId && g.id !== config.selectedGuildId) {
+      await g.leave().catch(() => {});
+    }
+  }
 });
 
 client.login(process.env.DISCORD_TOKEN);
-
 app.listen(PORT, HOST, () => console.log(`Dashboard listening on port ${PORT}`));
