@@ -3,84 +3,606 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>لوحة فيصل</title>
-  <link rel="stylesheet" href="/style.css">
+  <title>لوحة Vexel</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#0f1117;color:#f5f6f8}
+    *{box-sizing:border-box}
+    body{margin:0;padding:20px 20px 96px}
+    .wrap{max-width:980px;margin:auto}
+    .panel{background:#181b24;border:1px solid #2e3446;border-radius:16px;padding:20px;margin:16px 0}
+    .narrow{max-width:430px;margin:9vh auto}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+    h1,h2,h3{margin:0 0 10px}
+    nav{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+    button{border:0;border-radius:10px;padding:11px 16px;background:#3b78f6;color:#fff;font-weight:700;cursor:pointer}
+    button.secondary,nav button{background:#292e3d}
+    button.danger{background:#7d3442}
+    nav button.active{background:#3b78f6}
+    label{display:block;margin:14px 0;font-weight:600}
+    input:not([type=checkbox]),select,textarea{display:block;width:100%;margin-top:7px;background:#10131a;border:1px solid #3c4358;color:#fff;border-radius:10px;padding:11px;font:inherit}
+    .check{display:flex;align-items:center;gap:10px;cursor:pointer}
+    input[type=checkbox]{width:18px;height:18px;margin:0}
+    .roles-box{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;background:#10131a;border:1px solid #3c4358;border-radius:12px;padding:12px}
+    .role-chip{display:flex;align-items:center;gap:8px;margin:0;padding:6px 8px;border-radius:8px;background:#171b26;font-weight:500}
+    .card{background:#12151e;border:1px solid #2c3244;border-radius:12px;padding:14px;margin:12px 0}
+    .grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+    .grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .muted,.hint{color:#a4acc0;font-size:.9rem}
+    .error{color:#ff8b8b}
+    .save-bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2536;border:1px solid #4c6ef5;padding:12px 18px;border-radius:14px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:50}
+    .save-bar[hidden]{display:none}
+    .save-bar button{background:#22a06b;padding:12px 22px;font-size:1rem}
+    @media(max-width:740px){.grid-2,.grid-3,.grid-4{grid-template-columns:1fr}}
+  </style>
 </head>
 <body>
-  <main class="wrap">
-    <section id="login" class="panel narrow">
-      <h1>لوحة فيصل</h1>
-      <p class="muted">لوحة التحكم الخاصة ببوت Discord</p>
-      <label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label>
-      <button id="loginBtn">دخول</button>
-      <p id="loginError" class="error"></p>
+<main class="wrap">
+  <section id="login" class="panel narrow">
+    <h1>لوحة Vexel</h1>
+    <p class="muted">تسجيل الدخول إلى لوحة التحكم</p>
+    <label>كلمة المرور<input id="password" type="password" autocomplete="current-password"></label>
+    <button id="loginBtn" style="width:100%">دخول</button>
+    <p id="loginError" class="error"></p>
+  </section>
+
+  <section id="dashboard" hidden>
+    <header>
+      <div>
+        <h1>لوحة Vexel</h1>
+        <p id="serverName" class="muted">جاري التحميل...</p>
+      </div>
+      <button class="secondary" id="logoutBtn">تسجيل خروج</button>
+    </header>
+
+    <section class="panel">
+      <h2>رتب الإدارة العامة</h2>
+      <p class="hint">اختر رتبة واحدة أو أكثر؛ الرتب المختارة تقدر تستخدم لوحة التحكم، التذاكر، والاختصارات.</p>
+      <div id="staffRolesBox" class="roles-box"></div>
     </section>
 
-    <section id="dashboard" hidden>
-      <header>
+    <nav>
+      <button data-tab="welcomeTab" class="active">الترحيب</button>
+      <button data-tab="ticketsTab">التذاكر</button>
+      <button data-tab="messageTab">إرسال رسالة وخيارات</button>
+      <button data-tab="pointsTab">النقاط والغرف والدفع</button>
+      <button data-tab="shortcutsTab">الاختصارات</button>
+    </nav>
+
+    <section id="welcomeTab" class="panel tab">
+      <h2>الترحيب العام والخاص</h2>
+      <label class="check"><input type="checkbox" id="wEnabled"> تفعيل الترحيب العام</label>
+      <label>روم الترحيب العام<select id="wChannel"></select></label>
+      <label>رسالة الترحيب العام<textarea id="wMessage" rows="3"></textarea></label>
+      <p class="hint">المتغيرات: {user} لمنشن العضو، {username} لاسمه، {server} لاسم السيرفر.</p>
+      <div class="grid-2">
         <div>
-          <h1>لوحة فيصل</h1>
-          <p id="serverName" class="muted">جاري الاتصال...</p>
+          <label>صورة أو GIF للترحيب العام (من الجهاز)<input type="file" id="wFile" accept="image/*,video/mp4,video/webm"></label>
+          <button type="button" class="secondary" data-upload="wFile" data-target="wMedia">رفع الملف</button>
+          <input type="hidden" id="wMedia">
+          <span class="hint" id="wMediaStatus"></span>
         </div>
-        <button class="secondary" id="logoutBtn">تسجيل خروج</button>
-      </header>
-
-      <nav>
-        <button data-tab="welcome" class="active">الترحيب</button>
-        <button data-tab="tickets">التذاكر</button>
-        <button data-tab="announcement">إرسال رسالة</button>
-        <button data-tab="shortcuts">الاختصارات</button>
-      </nav>
-
-      <section id="welcome" class="panel tab">
-        <h2>إعدادات الترحيب</h2>
-        <label class="check"><input type="checkbox" id="wEnabled"> تفعيل الترحيب العام</label>
-        <label>روم الترحيب<select id="wChannel"></select></label>
-        <label>رسالة الترحيب<textarea id="wMessage" rows="3"></textarea></label>
-        <p class="hint">المتغيرات: {user} لمنشن العضو، {username} لاسمه، {server} لاسم السيرفر.</p>
-        <label class="check"><input type="checkbox" id="dmEnabled"> إرسال ترحيب في الخاص</label>
-        <label>رسالة الخاص<textarea id="dmMessage" rows="3"></textarea></label>
-        <label>صورة أو GIF (اختياري)<input type="file" id="welcomeFile" accept="image/png,image/jpeg,image/gif,image/webp"></label>
-        <button id="uploadBtn" class="secondary">رفع الصورة</button>
-        <span id="uploadStatus" class="hint"></span>
-        <input id="welcomeImage" type="hidden">
-        <button id="saveWelcome">حفظ إعدادات الترحيب</button>
-      </section>
-
-      <section id="tickets" class="panel tab" hidden>
-        <h2>إعدادات التذاكر</h2>
-        <label class="check"><input type="checkbox" id="tEnabled"> تفعيل نظام التذاكر</label>
-        <label>روم نشر لوحة التذاكر<select id="tChannel"></select></label>
-        <label>رسالة لوحة التذاكر<textarea id="tPanelMessage" rows="2"></textarea></label>
-        <label>اسم زر فتح التذكرة<input id="tButtonLabel"></label>
-        <label>تصنيف التذاكر (اختياري)<select id="tCategory"></select></label>
-        <label>رتبة الإدارة المسموح لها بالاستلام والإغلاق<select id="tRole"></select></label>
-        <label>الرسالة داخل التذكرة<textarea id="tTicketMessage" rows="3"></textarea></label>
-        <label>اسم زر الاستلام<input id="tClaimLabel"></label>
-        <label>اسم زر الإغلاق<input id="tCloseLabel"></label>
-        <button id="saveTickets">حفظ إعدادات التذاكر</button>
-        <button id="publishPanel" class="secondary">نشر لوحة التذاكر في الروم المختار</button>
-      </section>
-
-      <section id="announcement" class="panel tab" hidden>
-        <h2>إرسال رسالة إلى روم</h2>
-        <label>اختر الروم<select id="aChannel"></select></label>
-        <label>الرسالة<textarea id="aMessage" rows="5" placeholder="اكتب رسالتك هنا..."></textarea></label>
-        <button id="sendAnnouncement">إرسال الرسالة</button>
-        <p class="hint">لتجنب الإزعاج ومخالفة سياسات Discord، الإرسال الجماعي للخاص غير متاح. استخدم روم إعلانات واضحاً بدلاً منه.</p>
-      </section>
-
-      <section id="shortcuts" class="panel tab" hidden>
-        <h2>الاختصارات العربية</h2>
-        <p class="hint">اكتب الكلمة في بداية الرسالة، ومنشن العضو عند الطرد أو الحظر. يجب تعيين رتبة مسموح لها لكل اختصار.</p>
-        <div id="shortcutRows"></div>
-        <button id="addShortcut" class="secondary">إضافة اختصار</button>
-        <button id="saveShortcuts">حفظ الاختصارات</button>
-      </section>
-
-      <p id="status" role="status"></p>
+        <div>
+          <label class="check"><input type="checkbox" id="dmEnabled"> تفعيل الترحيب في الخاص</label>
+          <label>رسالة الخاص<textarea id="dmMessage" rows="3"></textarea></label>
+          <label>صورة أو GIF للخاص (من الجهاز)<input type="file" id="dmFile" accept="image/*,video/mp4,video/webm"></label>
+          <button type="button" class="secondary" data-upload="dmFile" data-target="dmMedia">رفع الملف</button>
+          <input type="hidden" id="dmMedia">
+          <span class="hint" id="dmMediaStatus"></span>
+        </div>
+      </div>
     </section>
-  </main>
-  <script src="/main.js"></script>
+
+    <section id="ticketsTab" class="panel tab" hidden>
+      <h2>نظام التذاكر</h2>
+      <label class="check"><input type="checkbox" id="tEnabled"> تفعيل نظام التذاكر</label>
+      <div class="grid-2">
+        <label>روم نشر لوحة التذاكر<select id="tChannel"></select></label>
+        <label>تصنيف التذاكر (Category)<select id="tCategory"></select></label>
+      </div>
+      <label>طريقة العرض<select id="tMode"><option value="buttons">أزرار متعددة</option><option value="select">قائمة خيارات (عنوان ووصف)</option></select></label>
+      <label>نص قائمة الخيارات<input id="tSelectPlaceholder"></label>
+      <label>رسالة لوحة التذاكر<textarea id="tPanelMessage" rows="2"></textarea></label>
+      <label>صورة أو GIF للوحة التذاكر (من الجهاز)<input type="file" id="tPanelFile" accept="image/*,video/mp4,video/webm"></label>
+      <button type="button" class="secondary" data-upload="tPanelFile" data-target="tPanelMedia">رفع ملف اللوحة</button>
+      <input type="hidden" id="tPanelMedia">
+      <span class="hint" id="tPanelMediaStatus"></span>
+
+      <div class="grid-2">
+        <label>زر الاستلام<input id="tClaimLabel"></label>
+        <label>زر الإغلاق<input id="tCloseLabel"></label>
+      </div>
+      <label>الرسالة داخل التذكرة عند فتحها<textarea id="tTicketMessage" rows="2"></textarea></label>
+      <label>صورة أو GIF داخل التذكرة (من الجهاز)<input type="file" id="tInsideFile" accept="image/*,video/mp4,video/webm"></label>
+      <button type="button" class="secondary" data-upload="tInsideFile" data-target="tInsideMedia">رفع ملف داخل التذكرة</button>
+      <input type="hidden" id="tInsideMedia">
+      <span class="hint" id="tInsideMediaStatus"></span>
+
+      <h3>أزرار / خيارات التذاكر</h3>
+      <div id="ticketOptionsList"></div>
+      <button type="button" class="secondary" id="addTicketOption">+ إضافة زر / خيار تذكرة</button>
+      <button type="button" id="publishTicketPanel">نشر لوحة التذاكر في الروم</button>
+    </section>
+
+    <section id="messageTab" class="panel tab" hidden>
+      <h2>إرسال رسالة تفاعلية / قوانين / خيارات</h2>
+      <label>الروم المستهدف<select id="mChannel"></select></label>
+      <label>نص الرسالة الأساسية<textarea id="mContent" rows="4"></textarea></label>
+      <label>صورة أو GIF للرسالة الأساسية (من الجهاز)<input type="file" id="mFile" accept="image/*,video/mp4,video/webm"></label>
+      <button type="button" class="secondary" data-upload="mFile" data-target="mMedia">رفع ملف الرسالة</button>
+      <input type="hidden" id="mMedia">
+      <span class="hint" id="mMediaStatus"></span>
+
+      <div class="grid-2">
+        <label>نوع التفاعل أسفل الرسالة<select id="mType"><option value="none">رسالة فقط بدون أزرار أو خيارات</option><option value="buttons">أزرار</option><option value="select">قائمة خيارات (عنوان ووصف)</option></select></label>
+        <label>عنوان القائمة<input id="mPlaceholder"></label>
+      </div>
+
+      <h3>الخيارات / الأزرار (رد مخفي للمستخدم بنفس الروم)</h3>
+      <div id="msgItemsList"></div>
+      <button type="button" class="secondary" id="addMsgItem">+ إضافة خيار / زر</button>
+      <button type="button" id="sendCustomMessage">إرسال الرسالة الآن</button>
+    </section>
+
+    <section id="pointsTab" class="panel tab" hidden>
+      <h2>لوحة النقاط والغرف والدفع (مسار مفتوح بالكامل)</h2>
+      <div class="grid-2">
+        <label>روم نشر اللوحة الرئيسية<select id="pChannel"></select></label>
+        <label>تصنيف فتح الرومات (اختياري)<select id="pCategory"></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="pMentionStaff"> منشن رتب الإدارة عند فتح روم</label>
+      <label>رسالة اللوحة الرئيسية<textarea id="pMessage" rows="2"></textarea></label>
+      <label>صورة أو GIF للوحة الرئيسية (من الجهاز)<input type="file" id="pPanelFile" accept="image/*,video/mp4,video/webm"></label>
+      <button type="button" class="secondary" data-upload="pPanelFile" data-target="pPanelMedia">رفع ملف اللوحة</button>
+      <input type="hidden" id="pPanelMedia">
+      <span class="hint" id="pPanelMediaStatus"></span>
+
+      <div class="grid-2">
+        <label>طريقة عرض عناصر اللوحة<select id="pMode"><option value="buttons">أزرار متعددة</option><option value="select">قائمة خيارات (عنوان ووصف)</option></select></label>
+        <label>نص القائمة الرئيسية<input id="pPlaceholder"></label>
+      </div>
+
+      <h3>أزرار / خيارات اللوحة الرئيسية</h3>
+      <div id="panelActionsList"></div>
+      <button type="button" class="secondary" id="addPanelAction">+ إضافة زر / خيار للوحة</button>
+
+      <h3>الرسالة والملف والخيارات/الأزرار داخل الروم المفتوح</h3>
+      <label>رسالة الروم المفتوح<textarea id="pInsideMsg" rows="2"></textarea></label>
+      <label>صورة أو GIF داخل الروم المفتوح (من الجهاز)<input type="file" id="pInsideFile" accept="image/*,video/mp4,video/webm"></label>
+      <button type="button" class="secondary" data-upload="pInsideFile" data-target="pInsideMedia">رفع ملف داخل الروم</button>
+      <input type="hidden" id="pInsideMedia">
+      <span class="hint" id="pInsideMediaStatus"></span>
+
+      <div class="grid-2">
+        <label>طريقة عرض عناصر داخل الروم<select id="pInsideMode"><option value="buttons">أزرار متعددة</option><option value="select">قائمة خيارات (عنوان ووصف)</option></select></label>
+        <label>نص قائمة داخل الروم<input id="pInsidePlaceholder"></label>
+      </div>
+
+      <div id="insideActionsList"></div>
+      <button type="button" class="secondary" id="addInsideAction">+ إضافة زر / خيار داخل الروم</button>
+      <button type="button" id="publishPointsPanel">نشر اللوحة في الروم</button>
+    </section>
+
+    <section id="shortcutsTab" class="panel tab" hidden>
+      <h2>الاختصارات العربية</h2>
+      <p class="hint">يدعم: قفل، فتح، طرد (منشن)، حظر (منشن)، إعطاء رتبة (منشن + رتبة)، مسح (مثال: مسح 5 أو م 5 أو مسح للكل)، إضافة نقاط (الاختصار + منشن + رقم)، وخصم نقاط (الاختصار + منشن + رقم؛ يخصم حتى لو صار الرصيد بالسالب).</p>
+      <div id="shortcutsList"></div>
+      <button type="button" class="secondary" id="addShortcut">+ إضافة اختصار</button>
+    </section>
+
+    <p id="status" role="status"></p>
+  </section>
+
+  <div id="saveBar" class="save-bar" hidden>
+    <span>لديك تغييرات غير محفوظة</span>
+    <button type="button" id="saveAllBtn">احفظ التغييرات</button>
+  </div>
+</main>
+
+<script>
+(function () {
+  const $ = function (id) { return document.getElementById(id); };
+  let state = null;
+  let dirty = false;
+  let hydrated = false;
+
+  function markDirty(v) {
+    if (!hydrated || !state) {
+      dirty = false;
+      $("saveBar").hidden = true;
+      return;
+    }
+    dirty = Boolean(v);
+    $("saveBar").hidden = !dirty;
+  }
+
+  function setStatus(msg, bad) {
+    $("status").textContent = msg;
+    $("status").style.color = bad ? "#ff8b8b" : "#8ce99a";
+  }
+
+  async function api(url, opts) {
+    const options = opts || {};
+    const headers = Object.assign(
+      options.body instanceof FormData ? {} : { "Content-Type": "application/json" },
+      options.headers || {}
+    );
+    const r = await fetch(url, Object.assign({}, options, { headers }));
+    const d = await r.json().catch(function () { return {}; });
+    if (!r.ok) throw new Error(d.error || "حدث خطأ");
+    return d;
+  }
+
+  function fillSelect(id, items, includeCategories, selected) {
+    const el = $(id);
+    el.innerHTML = '<option value="">— اختر —</option>';
+    items.filter(function (x) { return includeCategories || x.type !== 4; }).forEach(function (x) {
+      const o = document.createElement("option");
+      o.value = x.id;
+      o.textContent = x.name;
+      el.appendChild(o);
+    });
+    el.value = selected || "";
+  }
+
+  function renderStaffRoles(selectedIds) {
+    const box = $("staffRolesBox");
+    box.innerHTML = "";
+    ((state && state.guild && state.guild.roles) || []).forEach(function (r) {
+      const lbl = document.createElement("label");
+      lbl.className = "role-chip";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = r.id;
+      cb.checked = selectedIds.indexOf(r.id) !== -1;
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(r.name));
+      box.appendChild(lbl);
+    });
+  }
+
+  function styleSelectHtml(cls, val) {
+    const v = val || "Primary";
+    return (
+      '<select class="' + cls + '">' +
+        '<option value="Primary"' + (v === "Primary" ? " selected" : "") + '>أزرق</option>' +
+        '<option value="Success"' + (v === "Success" ? " selected" : "") + '>أخضر</option>' +
+        '<option value="Secondary"' + (v === "Secondary" ? " selected" : "") + '>رمادي</option>' +
+        '<option value="Danger"' + (v === "Danger" ? " selected" : "") + '>أحمر</option>' +
+      '</select>'
+    );
+  }
+
+  function addTicketOptionCard(opt) {
+    const o = opt || {};
+    const div = document.createElement("div");
+    div.className = "card t-opt";
+    div.innerHTML =
+      '<div class="grid-3">' +
+        '<label>اسم الزر / الخيار<input class="t-label" value="' + (o.label || "") + '"></label>' +
+        '<label>الوصف<input class="t-desc" value="' + (o.description || "") + '"></label>' +
+        '<label>لون الزر' + styleSelectHtml("t-style", o.style) + '</label>' +
+      '</div>' +
+      '<button type="button" class="danger del-btn">حذف</button>';
+    div.querySelector(".del-btn").onclick = function () { div.remove(); markDirty(true); };
+    $("ticketOptionsList").appendChild(div);
+  }
+
+  function addMsgItemCard(it) {
+    const item = it || {};
+    const div = document.createElement("div");
+    div.className = "card m-item";
+    div.innerHTML =
+      '<div class="grid-3">' +
+        '<label>عنوان الزر / الخيار<input class="m-label" value="' + (item.label || "") + '"></label>' +
+        '<label>وصف الخيار<input class="m-desc" value="' + (item.description || "") + '"></label>' +
+        '<label>لون الزر' + styleSelectHtml("m-style", item.style) + '</label>' +
+      '</div>' +
+      '<label>عنوان الرد المخفي<input class="m-rtitle" value="' + (item.replyTitle || "") + '"></label>' +
+      '<label>نص الرد المخفي<textarea class="m-rtext" rows="2">' + (item.replyText || "") + '</textarea></label>' +
+      '<input type="hidden" class="m-rmedia" value="' + (item.replyMedia || "") + '">' +
+      '<button type="button" class="danger del-btn">حذف</button>';
+    div.querySelector(".del-btn").onclick = function () { div.remove(); markDirty(true); };
+    $("msgItemsList").appendChild(div);
+  }
+
+  function actionCardHtml(prefix, item) {
+    const it = item || {};
+    const act = it.actionType || "open_room";
+    return (
+      '<div class="grid-4">' +
+        '<label>الاسم<input class="' + prefix + '-label" value="' + (it.label || "") + '"></label>' +
+        '<label>الوصف<input class="' + prefix + '-desc" value="' + (it.description || "") + '"></label>' +
+        '<label>النوع<select class="' + prefix + '-type">' +
+          '<option value="balance"' + (act === "balance" ? " selected" : "") + '>عرض رصيد النقاط</option>' +
+          '<option value="open_room"' + (act === "open_room" ? " selected" : "") + '>فتح روم برسالة/ملف</option>' +
+          '<option value="pay_captcha"' + (act === "pay_captcha" ? " selected" : "") + '>تحقق 4 أرقام ودفع/تأكيد</option>' +
+        '</select></label>' +
+        '<label>لون الزر' + styleSelectHtml(prefix + "-style", it.style) + '</label>' +
+      '</div>' +
+      '<div class="grid-3">' +
+        '<label>تكلفة النقاط (0 = بدون خصم)<input type="number" class="' + prefix + '-cost" value="' + Number(it.cost || 0) + '"></label>' +
+        '<label>بادئة اسم الروم<input class="' + prefix + '-prefix" value="' + (it.roomPrefix || "room") + '"></label>' +
+        '<label>رسالة النجاح / الروم<input class="' + prefix + '-msg" value="' + (it.roomMessage || it.successMessage || "") + '"></label>' +
+      '</div>' +
+      '<input type="hidden" class="' + prefix + '-media" value="' + (it.roomMedia || "") + '">' +
+      '<button type="button" class="danger del-btn">حذف</button>'
+    );
+  }
+
+  function addPanelActionCard(item) {
+    const div = document.createElement("div");
+    div.className = "card pa-item";
+    div.innerHTML = actionCardHtml("pa", item);
+    div.querySelector(".del-btn").onclick = function () { div.remove(); markDirty(true); };
+    $("panelActionsList").appendChild(div);
+  }
+
+  function addInsideActionCard(item) {
+    const div = document.createElement("div");
+    div.className = "card ia-item";
+    div.innerHTML = actionCardHtml("ia", item);
+    div.querySelector(".del-btn").onclick = function () { div.remove(); markDirty(true); };
+    $("insideActionsList").appendChild(div);
+  }
+
+  function addShortcutCard(s) {
+    const sc = s || {};
+    const div = document.createElement("div");
+    div.className = "card s-row";
+    const roles = (state && state.guild && state.guild.roles) || [];
+    const roleOpts = ['<option value="">— اختر رتبة —</option>'].concat(
+      roles.map(function (r) {
+        return '<option value="' + r.id + '"' + (sc.roleId === r.id ? " selected" : "") + '>' + r.name + '</option>';
+      })
+    ).join("");
+    div.innerHTML =
+      '<div class="grid-3">' +
+        '<label>الاختصار<input class="s-word" value="' + (sc.word || "") + '"></label>' +
+        '<label>الإجراء<select class="s-action">' +
+          '<option value="lock"' + (sc.action === "lock" ? " selected" : "") + '>قفل الروم</option>' +
+          '<option value="unlock"' + (sc.action === "unlock" ? " selected" : "") + '>فتح الروم</option>' +
+          '<option value="kick"' + (sc.action === "kick" ? " selected" : "") + '>طرد عضو (منشن)</option>' +
+          '<option value="ban"' + (sc.action === "ban" ? " selected" : "") + '>حظر عضو (منشن)</option>' +
+          '<option value="give_role"' + (sc.action === "give_role" ? " selected" : "") + '>إعطاء رتبة (منشن)</option>' +
+          '<option value="purge"' + (sc.action === "purge" ? " selected" : "") + '>مسح رسائل (رقم أو الكل)</option>' +
+          '<option value="add_points"' + (sc.action === "add_points" ? " selected" : "") + '>إضافة نقاط (منشن + رقم)</option>' +
+          '<option value="remove_points"' + (sc.action === "remove_points" ? " selected" : "") + '>خصم نقاط (منشن + رقم)</option>' +
+        '</select></label>' +
+        '<label>الرتبة المستهدفة<select class="s-role">' + roleOpts + '</select></label>' +
+      '</div>' +
+      '<button type="button" class="danger del-btn">حذف</button>';
+    div.querySelector(".del-btn").onclick = function () { div.remove(); markDirty(true); };
+    $("shortcutsList").appendChild(div);
+  }
+
+  function readActionCards(selector, prefix) {
+    return Array.from(document.querySelectorAll(selector)).map(function (el, i) {
+      return {
+        id: prefix + "_" + i + "_" + Math.random().toString(36).slice(2, 6),
+        label: el.querySelector("." + prefix + "-label").value,
+        description: el.querySelector("." + prefix + "-desc").value,
+        actionType: el.querySelector("." + prefix + "-type").value,
+        style: el.querySelector("." + prefix + "-style").value,
+        cost: Number(el.querySelector("." + prefix + "-cost").value || 0),
+        roomPrefix: el.querySelector("." + prefix + "-prefix").value || "room",
+        roomMessage: el.querySelector("." + prefix + "-msg").value,
+        successMessage: el.querySelector("." + prefix + "-msg").value,
+        roomMedia: el.querySelector("." + prefix + "-media").value
+      };
+    });
+  }
+
+  function collectPayload() {
+    return {
+      staffRoleIds: Array.from($("staffRolesBox").querySelectorAll("input[type=checkbox]:checked")).map(function (x) { return x.value; }),
+      welcome: {
+        enabled: $("wEnabled").checked,
+        channelId: $("wChannel").value,
+        publicMessage: $("wMessage").value,
+        publicMedia: $("wMedia").value,
+        dmEnabled: $("dmEnabled").checked,
+        dmMessage: $("dmMessage").value,
+        dmMedia: $("dmMedia").value
+      },
+      tickets: {
+        enabled: $("tEnabled").checked,
+        mode: $("tMode").value,
+        panelChannelId: $("tChannel").value,
+        panelMessage: $("tPanelMessage").value,
+        panelMedia: $("tPanelMedia").value,
+        selectPlaceholder: $("tSelectPlaceholder").value,
+        categoryId: $("tCategory").value,
+        ticketMessage: $("tTicketMessage").value,
+        ticketMedia: $("tInsideMedia").value,
+        claimLabel: $("tClaimLabel").value,
+        closeLabel: $("tCloseLabel").value,
+        options: Array.from($("ticketOptionsList").querySelectorAll(".t-opt")).map(function (el, i) {
+          return {
+            id: "opt_" + i + "_" + Math.random().toString(36).slice(2, 6),
+            label: el.querySelector(".t-label").value,
+            description: el.querySelector(".t-desc").value,
+            style: el.querySelector(".t-style").value
+          };
+        })
+      },
+      customMessage: {
+        channelId: $("mChannel").value,
+        content: $("mContent").value,
+        media: $("mMedia").value,
+        interactionType: $("mType").value,
+        selectPlaceholder: $("mPlaceholder").value,
+        items: Array.from($("msgItemsList").querySelectorAll(".m-item")).map(function (el, i) {
+          return {
+            id: "item_" + i + "_" + Math.random().toString(36).slice(2, 6),
+            label: el.querySelector(".m-label").value,
+            description: el.querySelector(".m-desc").value,
+            style: el.querySelector(".m-style").value,
+            replyTitle: el.querySelector(".m-rtitle").value,
+            replyText: el.querySelector(".m-rtext").value,
+            replyMedia: el.querySelector(".m-rmedia").value
+          };
+        })
+      },
+      pointsShop: {
+        channelId: $("pChannel").value,
+        ticketCategoryId: $("pCategory").value,
+        mentionStaffInRoom: $("pMentionStaff").checked,
+        panelMessage: $("pMessage").value,
+        panelMedia: $("pPanelMedia").value,
+        mode: $("pMode").value,
+        selectPlaceholder: $("pPlaceholder").value,
+        insideRoomMessage: $("pInsideMsg").value,
+        insideRoomMedia: $("pInsideMedia").value,
+        insideMode: $("pInsideMode").value,
+        insidePlaceholder: $("pInsidePlaceholder").value,
+        panelActions: readActionCards(".pa-item", "pa"),
+        insideActions: readActionCards(".ia-item", "ia")
+      },
+      shortcuts: Array.from($("shortcutsList").querySelectorAll(".s-row")).map(function (el) {
+        return {
+          word: el.querySelector(".s-word").value.trim(),
+          action: el.querySelector(".s-action").value,
+          roleId: el.querySelector(".s-role").value
+        };
+      }).filter(function (x) { return Boolean(x.word); })
+    };
+  }
+
+  async function saveAll() {
+    await api("/api/config", { method: "PUT", body: JSON.stringify(collectPayload()) });
+    markDirty(false);
+    setStatus("تم حفظ جميع التغييرات.", false);
+  }
+
+  async function load() {
+    hydrated = false;
+    markDirty(false);
+    state = await api("/api/state");
+    $("login").hidden = true;
+    $("dashboard").hidden = false;
+    $("serverName").textContent = "السيرفر المتصل: " + state.guild.name;
+    const c = state.config;
+    renderStaffRoles(c.staffRoleIds || []);
+    fillSelect("wChannel", state.guild.channels, false, c.welcome.channelId);
+    fillSelect("tChannel", state.guild.channels, false, c.tickets.panelChannelId);
+    fillSelect("tCategory", state.guild.channels, true, c.tickets.categoryId);
+    fillSelect("mChannel", state.guild.channels, false, c.customMessage.channelId);
+    fillSelect("pChannel", state.guild.channels, false, c.pointsShop.channelId);
+    fillSelect("pCategory", state.guild.channels, true, c.pointsShop.ticketCategoryId);
+
+    $("wEnabled").checked = Boolean(c.welcome.enabled);
+    $("wMessage").value = c.welcome.publicMessage || "";
+    $("wMedia").value = c.welcome.publicMedia || "";
+    $("dmEnabled").checked = Boolean(c.welcome.dmEnabled);
+    $("dmMessage").value = c.welcome.dmMessage || "";
+    $("dmMedia").value = c.welcome.dmMedia || "";
+
+    $("tEnabled").checked = Boolean(c.tickets.enabled);
+    $("tMode").value = c.tickets.mode || "buttons";
+    $("tSelectPlaceholder").value = c.tickets.selectPlaceholder || "";
+    $("tPanelMessage").value = c.tickets.panelMessage || "";
+    $("tPanelMedia").value = c.tickets.panelMedia || "";
+    $("tClaimLabel").value = c.tickets.claimLabel || "استلام";
+    $("tCloseLabel").value = c.tickets.closeLabel || "إغلاق";
+    $("tTicketMessage").value = c.tickets.ticketMessage || "";
+    $("tInsideMedia").value = c.tickets.ticketMedia || "";
+
+    $("mContent").value = c.customMessage.content || "";
+    $("mMedia").value = c.customMessage.media || "";
+    $("mType").value = c.customMessage.interactionType || "none";
+    $("mPlaceholder").value = c.customMessage.selectPlaceholder || "";
+
+    const ps = c.pointsShop || {};
+    $("pMentionStaff").checked = ps.mentionStaffInRoom !== false;
+    $("pMessage").value = ps.panelMessage || "";
+    $("pPanelMedia").value = ps.panelMedia || "";
+    $("pMode").value = ps.mode || "buttons";
+    $("pPlaceholder").value = ps.selectPlaceholder || "";
+    $("pInsideMsg").value = ps.insideRoomMessage || "";
+    $("pInsideMedia").value = ps.insideRoomMedia || "";
+    $("pInsideMode").value = ps.insideMode || "buttons";
+    $("pInsidePlaceholder").value = ps.insidePlaceholder || "";
+
+    $("ticketOptionsList").innerHTML = "";
+    (c.tickets.options || []).forEach(addTicketOptionCard);
+
+    $("msgItemsList").innerHTML = "";
+    (c.customMessage.items || []).forEach(addMsgItemCard);
+
+    $("panelActionsList").innerHTML = "";
+    (ps.panelActions || []).forEach(addPanelActionCard);
+
+    $("insideActionsList").innerHTML = "";
+    (ps.insideActions || []).forEach(addInsideActionCard);
+
+    $("shortcutsList").innerHTML = "";
+    (c.shortcuts || []).forEach(addShortcutCard);
+
+    hydrated = true;
+    markDirty(false);
+  }
+
+  $("loginBtn").onclick = async function () {
+    try {
+      await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
+      await load();
+    } catch (e) { $("loginError").textContent = e.message; }
+  };
+  $("password").addEventListener("keydown", function (e) { if (e.key === "Enter") $("loginBtn").click(); });
+  $("logoutBtn").onclick = async function () {
+    await api("/api/logout", { method: "POST" });
+    location.reload();
+  };
+  Array.from(document.querySelectorAll("nav button")).forEach(function (b) {
+    b.onclick = function () {
+      Array.from(document.querySelectorAll(".tab")).forEach(function (t) { t.hidden = t.id !== b.dataset.tab; });
+      Array.from(document.querySelectorAll("nav button")).forEach(function (x) { x.classList.toggle("active", x === b); });
+    };
+  });
+  $("addTicketOption").onclick = function () { addTicketOptionCard(); markDirty(true); };
+  $("addMsgItem").onclick = function () { addMsgItemCard(); markDirty(true); };
+  $("addPanelAction").onclick = function () { addPanelActionCard(); markDirty(true); };
+  $("addInsideAction").onclick = function () { addInsideActionCard(); markDirty(true); };
+  $("addShortcut").onclick = function () { addShortcutCard(); markDirty(true); };
+  $("saveAllBtn").onclick = async function () {
+    try { await saveAll(); } catch (e) { setStatus(e.message, true); }
+  };
+
+  Array.from(document.querySelectorAll("[data-upload]")).forEach(function (btn) {
+    btn.onclick = async function () {
+      try {
+        const inp = $(btn.dataset.upload);
+        if (!inp.files[0]) throw new Error("اختر ملفاً أولاً");
+        const fd = new FormData();
+        fd.append("file", inp.files[0]);
+        const d = await api("/api/upload", { method: "POST", body: fd });
+        $(btn.dataset.target).value = d.url;
+        $(btn.dataset.target + "Status").textContent = "تم الرفع";
+        markDirty(true);
+      } catch (e) { setStatus(e.message, true); }
+    };
+  });
+
+  $("publishTicketPanel").onclick = async function () {
+    try { await saveAll(); await api("/api/publish-ticket-panel", { method: "POST", body: "{}" }); setStatus("تم نشر لوحة التذاكر.", false); }
+    catch (e) { setStatus(e.message, true); }
+  };
+
+  $("sendCustomMessage").onclick = async function () {
+    try { await saveAll(); await api("/api/send-custom-message", { method: "POST", body: "{}" }); setStatus("تم إرسال الرسالة.", false); }
+    catch (e) { setStatus(e.message, true); }
+  };
+
+  $("publishPointsPanel").onclick = async function () {
+    try { await saveAll(); await api("/api/publish-points-panel", { method: "POST", body: "{}" }); setStatus("تم نشر اللوحة.", false); }
+    catch (e) { setStatus(e.message, true); }
+  };
+
+  document.addEventListener("input", function () { if (hydrated && !$("dashboard").hidden) markDirty(true); });
+  document.addEventListener("change", function () { if (hydrated && !$("dashboard").hidden) markDirty(true); });
+  load().catch(function () {});
+})();
+</script>
 </body>
 </html>
