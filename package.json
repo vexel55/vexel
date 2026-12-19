@@ -1,5 +1,5 @@
 {
-  "name": "faisal-discord-bot-dashboard",
+  "name": "vexel-discord-bot-dashboard",
   "version": "1.0.0",
   "description": "Discord bot with a private web dashboard",
   "main": "app.js",
@@ -9,8 +9,8 @@
     "discord.js": "^14.19.3",
     "express": "^4.21.2",
     "express-session": "^1.18.1",
-    "bcryptjs": "^2.4.3",
     "multer": "^1.4.5-lts.1",
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "canvas": "^2.11.2"
   }
 }
