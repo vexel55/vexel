@@ -34,7 +34,6 @@
     .muted,.hint{color:#a4acc0;font-size:.9rem}
     .warn{color:#f5b942;font-size:.88rem}
     .error{color:#ff8b8b}
-    .ok{color:#4ade80}
     .save-bar{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1f2536;border:1px solid #4c6ef5;padding:12px 18px;border-radius:14px;display:flex;align-items:center;gap:14px;box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:50}
     .save-bar[hidden]{display:none}
     .save-bar button{background:#22a06b;padding:12px 22px;font-size:1rem}
@@ -188,7 +187,7 @@ const $ = id => document.getElementById(id);
 const markDirty = () => { dirty = true; $("saveBar").hidden = false; };
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...opts });
+  const r = await fetch(url, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...opts });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d.error || "حدث خطأ");
   return d;
@@ -298,43 +297,23 @@ function renderAll() {
   renderCaptchas(state.captchas || []);
 }
 
-async function uploadSingle(inputEl, targetKey) {
+async function uploadSingle(inputEl, targetKey, statusEl) {
   const f = inputEl.files?.[0];
   if (!f) return;
   const fd = new FormData();
   fd.append("file", f);
-  const r = await fetch("/api/upload", { method: "POST", body: fd });
-  const d = await r.json();
-  if (r.ok && d.url) { mediaUrls[targetKey] = d.url; markDirty(); }
+  const r = await fetch("/api/upload", { credentials: "same-origin", method: "POST", body: fd });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.url) {
+    if (statusEl) statusEl.textContent = "خطأ في الرفع: " + (d.error || "تعذر رفع الملف");
+    return;
+  }
+  mediaUrls[targetKey] = d.url;
+  markDirty();
+  if (statusEl) statusEl.textContent = "تم رفع الملف بنجاح.";
 }
 
-$("loginBtn").onclick = async () => {
-  try {
-    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
-    $("login").hidden = true; $("dashboard").hidden = false;
-    state = await api("/api/state"); renderAll();
-  } catch (e) { $("loginError").textContent = e.message; }
-};
-$("logoutBtn").onclick = async () => { await api("/api/logout", { method: "POST" }); location.reload(); };
-
-document.querySelectorAll("nav button").forEach(btn => btn.onclick = () => {
-  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".tab").forEach(t => t.hidden = true);
-  btn.classList.add("active"); $(btn.dataset.tab).hidden = false;
-});
-
-$("addTicketOptBtn").onclick = () => { state.config.tickets.options.push({ id: "opt_" + Date.now(), label: "خيار", description: "", style: "Primary" }); renderAll(); markDirty(); };
-$("addMsgItemBtn").onclick = () => { state.config.customMessage.items.push({ id: "it_" + Date.now(), label: "خيار", replyTitle: "", replyText: "" }); renderAll(); markDirty(); };
-$("addPsPanelActBtn").onclick = () => { state.config.pointsShop.panelActions.push({ id: "pa_" + Date.now(), label: "زر", actionType: "open_room", cost: 0 }); renderAll(); markDirty(); };
-$("addPsInsideActBtn").onclick = () => { state.config.pointsShop.insideActions.push({ id: "ia_" + Date.now(), label: "دفع", actionType: "pay_captcha", cost: 50 }); renderAll(); markDirty(); };
-$("addShortcutBtn").onclick = () => { state.config.shortcuts.push({ word: "أمر", action: "purge", roleId: "" }); renderAll(); markDirty(); };
-
-$("t_panelMediaFile").onchange = () => uploadSingle($("t_panelMediaFile"), "t_panel");
-$("t_ticketMediaFile").onchange = () => uploadSingle($("t_ticketMediaFile"), "t_ticket");
-$("m_mediaFile").onchange = () => uploadSingle($("m_mediaFile"), "m");
-$("b_mediaFile").onchange = () => uploadSingle($("b_mediaFile"), "b");
-
-$("saveBtn").onclick = async () => {
+async function saveConfigNow() {
   const c = state.config;
   c.tickets.enabled = $("t_enabled").checked;
   c.tickets.panelChannelId = $("t_panelChannelId").value;
@@ -366,21 +345,81 @@ $("saveBtn").onclick = async () => {
   c.pointsShop.insideRoomMessage = $("ps_insideRoomMessage").value;
 
   await api("/api/config", { method: "PUT", body: JSON.stringify(c) });
-  dirty = false; $("saveBar").hidden = true;
+  dirty = false;
+  $("saveBar").hidden = true;
+}
+
+$("loginBtn").onclick = async () => {
+  try {
+    await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
+    $("login").hidden = true; $("dashboard").hidden = false;
+    state = await api("/api/state"); renderAll();
+  } catch (e) { $("loginError").textContent = e.message; }
+};
+$("logoutBtn").onclick = async () => { await api("/api/logout", { method: "POST" }); location.reload(); };
+
+document.querySelectorAll("nav button").forEach(btn => btn.onclick = () => {
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab").forEach(t => t.hidden = true);
+  btn.classList.add("active"); $(btn.dataset.tab).hidden = false;
+});
+
+$("addTicketOptBtn").onclick = () => { state.config.tickets.options.push({ id: "opt_" + Date.now(), label: "خيار", description: "", style: "Primary" }); renderAll(); markDirty(); };
+$("addMsgItemBtn").onclick = () => { state.config.customMessage.items.push({ id: "it_" + Date.now(), label: "خيار", replyTitle: "", replyText: "" }); renderAll(); markDirty(); };
+$("addPsPanelActBtn").onclick = () => { state.config.pointsShop.panelActions.push({ id: "pa_" + Date.now(), label: "زر", actionType: "open_room", cost: 0 }); renderAll(); markDirty(); };
+$("addPsInsideActBtn").onclick = () => { state.config.pointsShop.insideActions.push({ id: "ia_" + Date.now(), label: "دفع", actionType: "pay_captcha", cost: 50 }); renderAll(); markDirty(); };
+$("addShortcutBtn").onclick = () => { state.config.shortcuts.push({ word: "أمر", action: "purge", roleId: "" }); renderAll(); markDirty(); };
+
+$("t_panelMediaFile").onchange = () => uploadSingle($("t_panelMediaFile"), "t_panel", $("t_status"));
+$("t_ticketMediaFile").onchange = () => uploadSingle($("t_ticketMediaFile"), "t_ticket", $("t_status"));
+$("m_mediaFile").onchange = () => uploadSingle($("m_mediaFile"), "m", $("m_status"));
+$("b_mediaFile").onchange = () => uploadSingle($("b_mediaFile"), "b", $("b_status"));
+
+$("saveBtn").onclick = async () => {
+  try {
+    await saveConfigNow();
+    alert("تم حفظ الإعدادات.");
+  } catch (e) {
+    alert("فشل الحفظ: " + e.message);
+  }
 };
 
-$("publishTicketBtn").onclick = async () => { await $("saveBtn").click(); const d = await api("/api/publish-ticket-panel", { method: "POST" }); $("t_status").textContent = d.ok ? "تم النشر." : ""; };
-$("sendCustomMsgBtn").onclick = async () => { await $("saveBtn").click(); const d = await api("/api/send-custom-message", { method: "POST" }); $("m_status").textContent = d.ok ? "تم الإرسال." : ""; };
-$("publishPointsBtn").onclick = async () => { await $("saveBtn").click(); const d = await api("/api/publish-points-panel", { method: "POST" }); $("ps_status").textContent = d.ok ? "تم النشر." : ""; };
+$("publishTicketBtn").onclick = async () => {
+  $("t_status").textContent = "جاري الحفظ والنشر...";
+  try {
+    await saveConfigNow();
+    await api("/api/publish-ticket-panel", { method: "POST" });
+    $("t_status").textContent = "تم النشر بنجاح.";
+  } catch (e) { $("t_status").textContent = "خطأ: " + e.message; }
+};
+
+$("sendCustomMsgBtn").onclick = async () => {
+  $("m_status").textContent = "جاري الحفظ والإرسال...";
+  try {
+    await saveConfigNow();
+    await api("/api/send-custom-message", { method: "POST" });
+    $("m_status").textContent = "تم الإرسال بنجاح.";
+  } catch (e) { $("m_status").textContent = "خطأ: " + e.message; }
+};
+
+$("publishPointsBtn").onclick = async () => {
+  $("ps_status").textContent = "جاري الحفظ والنشر...";
+  try {
+    await saveConfigNow();
+    await api("/api/publish-points-panel", { method: "POST" });
+    $("ps_status").textContent = "تم النشر بنجاح.";
+  } catch (e) { $("ps_status").textContent = "خطأ: " + e.message; }
+};
 
 $("uploadCaptchaBtn").onclick = async () => {
   const files = $("captchaFiles").files;
   if (!files?.length) return;
+  $("c_status").textContent = "جاري الرفع...";
   const fd = new FormData();
   for (const f of files) fd.append("files", f);
-  const r = await fetch("/api/captchas/upload", { method: "POST", body: fd });
-  const d = await r.json();
-  if (!r.ok) { $("c_status").textContent = d.error; return; }
+  const r = await fetch("/api/captchas/upload", { credentials: "same-origin", method: "POST", body: fd });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $("c_status").textContent = "خطأ: " + (d.error || "تعذر الرفع"); return; }
   state.captchas = d.files;
   renderCaptchas(d.files);
   $("c_status").textContent = `تم الرفع — الإجمالي: ${d.count} صورة.`;
@@ -403,7 +442,7 @@ $("sendBroadcastBtn").onclick = async () => {
     $("b_status").textContent = d.mode === "channel"
       ? "تم الإرسال للروم."
       : `تم الإرسال لـ ${d.sent} من أصل ${d.total} (فشل/مقفل: ${d.failed}).`;
-  } catch (e) { $("b_status").textContent = e.message; }
+  } catch (e) { $("b_status").textContent = "خطأ: " + e.message; }
 };
 
 (async () => {
