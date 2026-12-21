@@ -10,6 +10,7 @@ const {
   GatewayIntentBits,
   Partials,
   Events,
+  EmbedBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -50,23 +51,16 @@ const defaults = {
   selectedGuildId: "",
   staffRoleIds: [],
   balances: {},
-  welcome: {
-    enabled: false,
-    channelId: "",
-    publicMessage: "أهلاً بك {user} في سيرفرنا!",
-    publicMedia: "",
-    dmEnabled: false,
-    dmMessage: "أهلاً بك في السيرفر {server}!",
-    dmMedia: ""
-  },
   tickets: {
     enabled: false,
     mode: "buttons",
     panelChannelId: "",
+    panelColor: "#7c3aed",
     panelMessage: "اختر نوع التذكرة لفتح تذكرة دعم:",
     panelMedia: "",
     selectPlaceholder: "اختر نوع التذكرة...",
     categoryId: "",
+    ticketColor: "#22a06b",
     ticketMessage: "أهلاً {user}، اشرح لنا طلبك وسيأتيك أحد الإداريين.",
     ticketMedia: "",
     claimLabel: "استلام",
@@ -78,6 +72,7 @@ const defaults = {
   },
   customMessage: {
     channelId: "",
+    color: "#3b78f6",
     content: "",
     media: "",
     interactionType: "none",
@@ -96,6 +91,7 @@ const defaults = {
   },
   pointsShop: {
     channelId: "",
+    panelColor: "#7c3aed",
     panelMessage: "لوحة النقاط — اختر أي زر أو خيار:",
     panelMedia: "",
     mode: "buttons",
@@ -116,6 +112,7 @@ const defaults = {
         successMessage: "تم تأكيد العملية."
       }
     ],
+    insideColor: "#3b78f6",
     insideRoomMessage: "أهلاً {user}، هذا الروم الخاص بك. يمكنك اختيار أي خيار بالأسفل:",
     insideRoomMedia: "",
     insideMode: "buttons",
@@ -153,7 +150,6 @@ function loadConfig() {
       ...raw,
       staffRoleIds: Array.isArray(raw.staffRoleIds) ? raw.staffRoleIds : [],
       balances: raw.balances && typeof raw.balances === "object" ? raw.balances : {},
-      welcome: { ...defaults.welcome, ...(raw.welcome || {}) },
       tickets: {
         ...defaults.tickets,
         ...(raw.tickets || {}),
@@ -195,21 +191,59 @@ function addPoints(userId, delta) {
 }
 
 const pendingVerifications = new Map();
+let lastCaptchaFile = "";
+
+function listCaptchaFiles() {
+  const allowed = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
+  return fs.readdirSync(CAPTCHA_DIR)
+    .filter(f => {
+      const ext = path.extname(f).toLowerCase();
+      return allowed.includes(ext) && /^\d{4}$/.test(path.basename(f, ext));
+    })
+    .sort();
+}
 
 function pickRandomCaptchaImage() {
-  const allowed = [".png", ".jpg", ".jpeg", ".webp", ".gif"];
-  const files = fs.readdirSync(CAPTCHA_DIR).filter(f => {
-    const ext = path.extname(f).toLowerCase();
-    const code = path.basename(f, ext);
-    return allowed.includes(ext) && /^\d{4}$/.test(code);
-  });
+  const files = listCaptchaFiles();
   if (!files.length) return null;
-  const chosen = files[Math.floor(Math.random() * files.length)];
+  let pool = files;
+  if (files.length > 1 && lastCaptchaFile) {
+    pool = files.filter(f => f !== lastCaptchaFile);
+  }
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  lastCaptchaFile = chosen;
   const ext = path.extname(chosen).toLowerCase();
   return {
     code: path.basename(chosen, ext),
     filePath: path.join(CAPTCHA_DIR, chosen),
     fileName: chosen
+  };
+}
+
+function parseColor(hex) {
+  const clean = String(hex || "").trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+  return parseInt(clean, 16);
+}
+
+function buildMessagePayload({ content, title, color, files, components, allowedMentions }) {
+  const parsed = parseColor(color);
+  if (parsed !== null) {
+    const embed = new EmbedBuilder().setColor(parsed);
+    if (title && title.trim()) embed.setTitle(title.trim().slice(0, 256));
+    if (content && content.trim()) embed.setDescription(content.trim().slice(0, 4096));
+    return {
+      embeds: [embed],
+      files: files || [],
+      components: components || [],
+      allowedMentions: allowedMentions || { parse: [] }
+    };
+  }
+  return {
+    content: content || " ",
+    files: files || [],
+    components: components || [],
+    allowedMentions: allowedMentions || { parse: [] }
   };
 }
 
@@ -250,7 +284,19 @@ const upload = multer({
       cb(null, `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`);
     }
   }),
-  limits: { fileSize: 15 * 1024 * 1024 }
+  limits: { fileSize: 25 * 1024 * 1024 }
+});
+
+const captchaUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, CAPTCHA_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase();
+      const base = path.basename(file.originalname, ext).replace(/\D/g, "").slice(0, 4).padStart(4, "0");
+      cb(null, `${base}${ext || ".png"}`);
+    }
+  }),
+  limits: { fileSize: 10 * 1024 * 1024 }
 });
 
 function auth(req, res, next) {
@@ -324,7 +370,7 @@ async function runFlexibleAction(interaction, item, scope) {
     const captcha = pickRandomCaptchaImage();
     if (!captcha) {
       return interaction.reply({
-        content: "لا توجد صور تحقق مرفوعة في مجلد `uploads/captchas` (مثال: `3093.png`).",
+        content: "لا توجد صور تحقق مرفوعة في مجلد `uploads/captchas` (مثال: `3093.png`). ارفعها من تبويب الكابتشا.",
         flags: MessageFlags.Ephemeral
       });
     }
@@ -342,57 +388,62 @@ async function runFlexibleAction(interaction, item, scope) {
     });
   }
 
-  const overwrites = [
-    { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
-    {
-      id: interaction.user.id,
-      allow: [
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.ReadMessageHistory
-      ]
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const overwrites = [
+      { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
+      {
+        id: interaction.user.id,
+        allow: [
+          PermissionsBitField.Flags.ViewChannel,
+          PermissionsBitField.Flags.SendMessages,
+          PermissionsBitField.Flags.ReadMessageHistory
+        ]
+      }
+    ];
+    for (const rId of (config.staffRoleIds || [])) {
+      overwrites.push({
+        id: rId,
+        allow: [
+          PermissionsBitField.Flags.ViewChannel,
+          PermissionsBitField.Flags.SendMessages,
+          PermissionsBitField.Flags.ReadMessageHistory
+        ]
+      });
     }
-  ];
-  for (const rId of (config.staffRoleIds || [])) {
-    overwrites.push({
-      id: rId,
-      allow: [
-        PermissionsBitField.Flags.ViewChannel,
-        PermissionsBitField.Flags.SendMessages,
-        PermissionsBitField.Flags.ReadMessageHistory
-      ]
+
+    const prefix = (item.roomPrefix || item.label || "room").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 75) || "room";
+    const createdCh = await g.channels.create({
+      name: `${prefix}-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 85) || `room-${interaction.user.id}`,
+      type: ChannelType.GuildText,
+      parent: ps.ticketCategoryId || null,
+      topic: `owner:${interaction.user.id}`,
+      permissionOverwrites: overwrites
     });
+
+    const staffMentions = ps.mentionStaffInRoom ? (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ") : "";
+    const body = (item.roomMessage || ps.insideRoomMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`).trim();
+    const insideComponents = buildActionComponents(
+      ps.insideActions,
+      ps.insideMode,
+      ps.insidePlaceholder,
+      "ps_in"
+    );
+
+    const payload = buildMessagePayload({
+      content: `${staffMentions} ${body}`.trim() || " ",
+      color: item.color || ps.insideColor,
+      files: [...mediaFile(item.roomMedia), ...mediaFile(ps.insideRoomMedia)],
+      components: insideComponents,
+      allowedMentions: { roles: ps.mentionStaffInRoom ? (config.staffRoleIds || []) : [], users: [interaction.user.id] }
+    });
+    await createdCh.send(payload);
+
+    return interaction.editReply({ content: `تم فتح الروم: ${createdCh}` });
+  } catch (err) {
+    return interaction.editReply({ content: `تعذر فتح الروم: ${err.message || "تحقق من صلاحيات البوت والكاتيجوري"}` });
   }
-
-  const prefix = (item.roomPrefix || item.label || "room").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 75) || "room";
-  const createdCh = await g.channels.create({
-    name: `${prefix}-${interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 85) || `room-${interaction.user.id}`,
-    type: ChannelType.GuildText,
-    parent: ps.ticketCategoryId || null,
-    topic: `owner:${interaction.user.id}`,
-    permissionOverwrites: overwrites
-  });
-
-  const staffMentions = ps.mentionStaffInRoom ? (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ") : "";
-  const body = (item.roomMessage || ps.insideRoomMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`).trim();
-  const insideComponents = buildActionComponents(
-    ps.insideActions,
-    ps.insideMode,
-    ps.insidePlaceholder,
-    "ps_in"
-  );
-
-  await createdCh.send({
-    content: `${staffMentions} ${body}`.trim() || " ",
-    files: [...mediaFile(item.roomMedia), ...mediaFile(ps.insideRoomMedia)],
-    components: insideComponents,
-    allowedMentions: { roles: ps.mentionStaffInRoom ? (config.staffRoleIds || []) : [], users: [interaction.user.id] }
-  });
-
-  return interaction.reply({
-    content: `تم فتح الروم: ${createdCh}`,
-    flags: MessageFlags.Ephemeral
-  });
 }
 
 app.get(["/", "/index.html"], (_req, res) => res.sendFile(INDEX_FILE));
@@ -422,6 +473,7 @@ app.get("/api/state", auth, async (_req, res) => {
   await g.roles.fetch();
   res.json({
     config,
+    captchas: listCaptchaFiles(),
     guild: {
       name: g.name,
       channels: g.channels.cache
@@ -437,7 +489,6 @@ app.put("/api/config", auth, (req, res) => {
   config = {
     ...config,
     staffRoleIds: Array.isArray(b.staffRoleIds) ? b.staffRoleIds : config.staffRoleIds,
-    welcome: { ...defaults.welcome, ...(b.welcome || {}) },
     tickets: { ...defaults.tickets, ...(b.tickets || {}) },
     customMessage: { ...defaults.customMessage, ...(b.customMessage || {}) },
     pointsShop: { ...defaults.pointsShop, ...(b.pointsShop || {}) },
@@ -450,6 +501,56 @@ app.put("/api/config", auth, (req, res) => {
 app.post("/api/upload", auth, upload.single("file"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "لم يتم اختيار ملف." });
   res.json({ url: `/uploads/${req.file.filename}` });
+});
+
+app.get("/api/captchas", auth, (_req, res) => {
+  const files = listCaptchaFiles();
+  res.json({ count: files.length, files });
+});
+
+app.post("/api/captchas/upload", auth, captchaUpload.array("files", 50), (req, res) => {
+  const saved = (req.files || []).map(f => f.filename);
+  const files = listCaptchaFiles();
+  res.json({ ok: true, saved, count: files.length, files });
+});
+
+app.post("/api/broadcast-role", auth, async (req, res) => {
+  try {
+    const g = guild();
+    if (!g) return res.status(503).json({ error: "البوت غير مرتبط بسيرفر." });
+    const { roleId, delivery = "dm", channelId = "", content = "", color = "#7c3aed", media = "" } = req.body || {};
+    if (!roleId) return res.status(400).json({ error: "اختر رتبة أولاً." });
+
+    const files = mediaFile(media);
+    if (delivery === "channel") {
+      const ch = await g.channels.fetch(channelId).catch(() => null);
+      if (!ch || !ch.isTextBased()) return res.status(400).json({ error: "اختر روم الإرسال." });
+      await ch.send(buildMessagePayload({
+        content: `<@&${roleId}> ${content}`.trim(),
+        color,
+        files,
+        allowedMentions: { roles: [roleId] }
+      }));
+      return res.json({ ok: true, mode: "channel", sent: 1 });
+    }
+
+    await g.members.fetch();
+    const targets = g.members.cache.filter(m => !m.user.bot && m.roles.cache.has(roleId));
+    let sent = 0;
+    let failed = 0;
+    for (const member of targets.values()) {
+      try {
+        await member.send(buildMessagePayload({ content, color, files }));
+        sent++;
+      } catch {
+        failed++;
+      }
+      await new Promise(r => setTimeout(r, 350));
+    }
+    res.json({ ok: true, mode: "dm", total: targets.size, sent, failed });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
 app.post("/api/publish-ticket-panel", auth, async (_req, res) => {
@@ -483,12 +584,12 @@ app.post("/api/publish-ticket-panel", auth, async (_req, res) => {
         components.push(row);
       }
     }
-    await ch.send({
+    await ch.send(buildMessagePayload({
       content: config.tickets.panelMessage || " ",
+      color: config.tickets.panelColor,
       files: mediaFile(config.tickets.panelMedia),
-      components,
-      allowedMentions: { parse: [] }
-    });
+      components
+    }));
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -525,12 +626,12 @@ app.post("/api/send-custom-message", auth, async (_req, res) => {
         components.push(row);
       }
     }
-    await ch.send({
+    await ch.send(buildMessagePayload({
       content: m.content || " ",
+      color: m.color,
       files: mediaFile(m.media),
-      components,
-      allowedMentions: { parse: [] }
-    });
+      components
+    }));
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -549,40 +650,14 @@ app.post("/api/publish-points-panel", auth, async (_req, res) => {
       "ps_main"
     );
 
-    await ch.send({
+    await ch.send(buildMessagePayload({
       content: ps.panelMessage || " ",
+      color: ps.panelColor,
       files: mediaFile(ps.panelMedia),
-      components,
-      allowedMentions: { parse: [] }
-    });
+      components
+    }));
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
-});
-
-client.on(Events.GuildMemberAdd, async member => {
-  if (!config.selectedGuildId || member.guild.id !== config.selectedGuildId) return;
-  const fill = txt => String(txt || "")
-    .replaceAll("{user}", `<@${member.id}>`)
-    .replaceAll("{username}", member.user.username)
-    .replaceAll("{server}", member.guild.name);
-
-  if (config.welcome.enabled && config.welcome.channelId) {
-    const ch = await member.guild.channels.fetch(config.welcome.channelId).catch(() => null);
-    if (ch && ch.isTextBased()) {
-      await ch.send({
-        content: fill(config.welcome.publicMessage) || " ",
-        files: mediaFile(config.welcome.publicMedia),
-        allowedMentions: { users: [member.id] }
-      }).catch(() => {});
-    }
-  }
-  if (config.welcome.dmEnabled) {
-    await member.send({
-      content: fill(config.welcome.dmMessage) || " ",
-      files: mediaFile(config.welcome.dmMedia),
-      allowedMentions: { parse: [] }
-    }).catch(() => {});
-  }
 });
 
 client.on(Events.InteractionCreate, async interaction => {
@@ -597,49 +672,55 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!config.tickets.enabled) {
         return interaction.reply({ content: "نظام التذاكر غير مفعل.", flags: MessageFlags.Ephemeral });
       }
-      const optId = interaction.customId === "tmenu:open" ? rawId : interaction.customId.replace("tbtn:", "");
-      const chosen = (config.tickets.options || []).find(o => o.id === optId);
-      const overwrites = [
-        { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
-        {
-          id: interaction.user.id,
-          allow: [
-            PermissionsBitField.Flags.ViewChannel,
-            PermissionsBitField.Flags.SendMessages,
-            PermissionsBitField.Flags.ReadMessageHistory
-          ]
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        const optId = interaction.customId === "tmenu:open" ? rawId : interaction.customId.replace("tbtn:", "");
+        const chosen = (config.tickets.options || []).find(o => o.id === optId);
+        const overwrites = [
+          { id: g.roles.everyone.id, deny: [PermissionsBitField.Flags.ViewChannel] },
+          {
+            id: interaction.user.id,
+            allow: [
+              PermissionsBitField.Flags.ViewChannel,
+              PermissionsBitField.Flags.SendMessages,
+              PermissionsBitField.Flags.ReadMessageHistory
+            ]
+          }
+        ];
+        for (const rId of (config.staffRoleIds || [])) {
+          overwrites.push({
+            id: rId,
+            allow: [
+              PermissionsBitField.Flags.ViewChannel,
+              PermissionsBitField.Flags.SendMessages,
+              PermissionsBitField.Flags.ReadMessageHistory
+            ]
+          });
         }
-      ];
-      for (const rId of (config.staffRoleIds || [])) {
-        overwrites.push({
-          id: rId,
-          allow: [
-            PermissionsBitField.Flags.ViewChannel,
-            PermissionsBitField.Flags.SendMessages,
-            PermissionsBitField.Flags.ReadMessageHistory
-          ]
+        const ticketCh = await g.channels.create({
+          name: `ticket-${chosen?.label || interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 80) || `ticket-${interaction.user.id}`,
+          type: ChannelType.GuildText,
+          parent: config.tickets.categoryId || null,
+          topic: `owner:${interaction.user.id}`,
+          permissionOverwrites: overwrites
         });
+        const row = new ActionRowBuilder().addComponents(
+          new ButtonBuilder().setCustomId("ticket:claim").setLabel(config.tickets.claimLabel || "استلام").setStyle(ButtonStyle.Success),
+          new ButtonBuilder().setCustomId("ticket:close").setLabel(config.tickets.closeLabel || "إغلاق").setStyle(ButtonStyle.Danger)
+        );
+        const mentionStaff = (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ");
+        const msgText = String(config.tickets.ticketMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`);
+        await ticketCh.send(buildMessagePayload({
+          content: `${mentionStaff} ${chosen?.label ? `**[${chosen.label}]** ` : ""}${msgText}`.trim() || " ",
+          color: config.tickets.ticketColor,
+          files: mediaFile(config.tickets.ticketMedia),
+          components: [row],
+          allowedMentions: { roles: config.staffRoleIds || [], users: [interaction.user.id] }
+        }));
+        return interaction.editReply({ content: `تم فتح التذكرة: ${ticketCh}` });
+      } catch (err) {
+        return interaction.editReply({ content: `تعذر فتح التذكرة: ${err.message || "تحقق من الصلاحيات"}` });
       }
-      const ticketCh = await g.channels.create({
-        name: `ticket-${chosen?.label || interaction.user.username}`.toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 80) || `ticket-${interaction.user.id}`,
-        type: ChannelType.GuildText,
-        parent: config.tickets.categoryId || null,
-        topic: `owner:${interaction.user.id}`,
-        permissionOverwrites: overwrites
-      });
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId("ticket:claim").setLabel(config.tickets.claimLabel || "استلام").setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId("ticket:close").setLabel(config.tickets.closeLabel || "إغلاق").setStyle(ButtonStyle.Danger)
-      );
-      const mentionStaff = (config.staffRoleIds || []).map(id => `<@&${id}>`).join(" ");
-      const msgText = String(config.tickets.ticketMessage || "").replaceAll("{user}", `<@${interaction.user.id}>`);
-      await ticketCh.send({
-        content: `${mentionStaff} ${chosen?.label ? `**[${chosen.label}]** ` : ""}${msgText}`.trim() || " ",
-        files: mediaFile(config.tickets.ticketMedia),
-        components: [row],
-        allowedMentions: { roles: config.staffRoleIds || [], users: [interaction.user.id] }
-      });
-      return interaction.reply({ content: `تم فتح التذكرة: ${ticketCh}`, flags: MessageFlags.Ephemeral });
     }
 
     if (interaction.customId === "mmenu:pick" || interaction.customId.startsWith("mbtn:")) {
@@ -698,11 +779,12 @@ client.on(Events.MessageCreate, async message => {
     const doneText = (pending.item.roomMessage || pending.item.successMessage || `تم تأكيد **${pending.item.label}**.`)
       .replaceAll("{user}", `<@${message.author.id}>`);
 
-    const notice = await message.channel.send({
+    const notice = await message.channel.send(buildMessagePayload({
       content: `${doneText}${Math.abs(cost) > 0 ? ` (رصيدك الآن: **${getPoints(message.author.id)}**)` : ""}`,
+      color: config.pointsShop.insideColor,
       files: mediaFile(pending.item.roomMedia),
       allowedMentions: { users: [message.author.id] }
-    });
+    }));
     setTimeout(() => notice.delete().catch(() => {}), 6000);
     return;
   }
